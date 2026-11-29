@@ -5,11 +5,46 @@ services:
       - "3000:3000"
     environment:
       PORT: 3000
+      LID_URL: http://local-models:8000
+      NLU_URL: http://local-models:8000
+      # Optional heavy transcriber, started only with: docker compose --profile ai up
+      STT_URL: http://stt:8000
     volumes:
-      # Named volume (not ./data bind mount): it inherits the image's node-user
-      # ownership, so a fresh clone starts on Linux without EACCES errors.
+      # Named volume preserves the image's node-user ownership on Linux.
       - awaaz-data:/app/data
+    restart: unless-stopped
+
+  # Small local models, on by default (~265 MB downloaded on first start, ~800 MB RAM):
+  #  - Whisper base: detects which language the citizen is speaking (~1 s per turn)
+  #  - multilingual-e5-small (118M parameters): understands what the complaint is about and
+  #    answers like "you got it right" (~10 ms per sentence)
+  # The app starts without waiting for them and uses its keyword rules until they are ready.
+  local-models:
+    build: ./stt
+    environment:
+      WHISPER_MODEL: none
+      WHISPER_LID_MODEL: ${WHISPER_LID_MODEL:-base}
+    volumes:
+      - whisper-models:/models
+    # A cap keeps a model from exhausting Docker's VM (which crashes the whole engine).
+    mem_limit: 1500m
+    restart: unless-stopped
+
+  # Optional: Whisper large-v3-turbo (~1.6 GB download, ~1.2 GB RAM) transcribes speech on the
+  # machine itself. Used for browsers without speech recognition, and to re-transcribe a turn
+  # spoken in a different language than the browser recogniser expected.
+  # WHISPER_MODEL=small (~0.5 GB) suits low-memory machines.
+  stt:
+    profiles: ["ai"]
+    build: ./stt
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+      EMBED_MODEL: none
+    volumes:
+      - whisper-models:/models
+    mem_limit: 1800m
     restart: unless-stopped
 
 volumes:
   awaaz-data:
+  whisper-models:
