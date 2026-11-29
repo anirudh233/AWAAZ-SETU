@@ -28,12 +28,15 @@ function broadcastUpdate() { for (const client of liveClients) client.write(`eve
 setInterval(() => { for (const client of liveClients) client.write(': keep-alive\n\n'); }, 25000).unref();
 
 // Aliases are matched as whole words (see hasTerm), so 'assi' no longer matches 'passing'.
+// Coordinates come from OpenStreetMap (Nominatim / Overpass, checked 29 Nov 2026). "Hanuman Mandir" is
+// Sankat Mochan, the best-known Hanuman temple in Varanasi. OSM has no named Lanka junction, so Lanka
+// Crossing is placed at the road junction just outside BHU's Main (Lanka) Gate.
 const landmarks = [
-  { name: 'Hanuman Mandir', aliases: ['hanuman mandir', 'hanuman temple', 'hanumn mandr', 'हनुमान मंदिर'], ward: 'Dashashwamedh', lat: 25.3109, lng: 83.0107 },
-  { name: 'Assi Ghat', aliases: ['assi', 'assi ghat', 'अस्सी घाट', 'अस्सी', 'असी घाट', 'அஸ்ஸி*'], ward: 'Bhelupur', lat: 25.2895, lng: 83.0067 },
-  { name: 'Lanka Crossing', aliases: ['lanka', 'lanka crossing', 'लंका', 'லங்கா*', 'লঙ্কা ক্রসিং*'], ward: 'Bhelupur', lat: 25.2821, lng: 83.0058 },
-  { name: 'Godowlia Crossing', aliases: ['godowlia', 'godolia', 'गोदौलिया*', 'गोदोलिया*'], ward: 'Dashashwamedh', lat: 25.3077, lng: 83.0103 },
-  { name: 'BHU Gate', aliases: ['bhu', 'bhu gate', 'बीएचयू', 'बीएच्यू'], ward: 'Nagwa', lat: 25.2677, lng: 82.9913 }
+  { name: 'Hanuman Mandir', aliases: ['hanuman mandir', 'hanuman temple', 'hanumn mandr', 'हनुमान मंदिर', 'sankat mochan', 'संकट मोचन'], ward: 'Bhelupur', lat: 25.28213, lng: 82.99998 },
+  { name: 'Assi Ghat', aliases: ['assi', 'assi ghat', 'अस्सी घाट', 'अस्सी', 'असी घाट', 'அஸ்ஸி*'], ward: 'Bhelupur', lat: 25.28904, lng: 83.00697 },
+  { name: 'Lanka Crossing', aliases: ['lanka', 'lanka crossing', 'लंका', 'லங்கா*', 'লঙ্কা ক্রসিং*'], ward: 'Bhelupur', lat: 25.27860, lng: 83.00230 },
+  { name: 'Godowlia Crossing', aliases: ['godowlia', 'godolia', 'गोदौलिया*', 'गोदोलिया*'], ward: 'Dashashwamedh', lat: 25.30924, lng: 83.00684 },
+  { name: 'BHU Gate', aliases: ['bhu', 'bhu gate', 'बीएचयू', 'बीएच्यू', 'lanka gate', 'main gate'], ward: 'Nagwa', lat: 25.27755, lng: 83.00218 }
 ];
 
 const departments = {
@@ -69,6 +72,12 @@ function loadDb() {
     const loaded = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     const maxId = (loaded.tickets || []).reduce((max, ticket) => Math.max(max, Number(String(ticket.id).match(/^AS-(\d+)$/)?.[1] || 0)), 1004);
     loaded.sequence = Math.max(Number(loaded.sequence) || 1005, maxId + 1, 1005);
+    // Tickets saved before the landmark coordinates were corrected keep old positions; refresh the
+    // position and ward of every ticket tied to a known landmark from the current table.
+    for (const ticket of loaded.tickets || []) {
+      const place = landmarks.find(l => l.name === ticket.landmark);
+      if (place) Object.assign(ticket, { lat: place.lat, lng: place.lng, ward: place.ward });
+    }
     return loaded;
   } catch { const fresh = seed(); saveDb(fresh); return fresh; }
 }
@@ -314,7 +323,7 @@ async function route(req, res) {
       return json(res, 503, { error: 'Speech service is unavailable right now. Please try again or type your report.' });
     }
   }
-  if (req.method === 'GET' && url.pathname === '/api/tickets') return json(res, 200, { tickets: db.tickets, calls: db.calls, landmarks: db.landmarks, version, bootId });
+  if (req.method === 'GET' && url.pathname === '/api/tickets') return json(res, 200, { tickets: db.tickets, calls: db.calls, landmarks: landmarks.map(({ name, ward, lat, lng }) => ({ name, ward, lat, lng })), version, bootId });
   if (req.method === 'GET' && url.pathname === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(`retry: 3000\nevent: update\ndata: ${version}\n\n`);
@@ -377,7 +386,10 @@ async function route(req, res) {
   }
   const file = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
   if (!file.startsWith(PUBLIC)) return json(res, 403, { error: 'Forbidden' });
-  if (req.method === 'GET' && fs.existsSync(file) && fs.statSync(file).isFile()) { res.writeHead(200, { 'Content-Type': file.endsWith('.css') ? 'text/css' : 'text/javascript' }); return fs.createReadStream(file).pipe(res); }
+  if (req.method === 'GET' && fs.existsSync(file) && fs.statSync(file).isFile()) {
+    const types = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8' };
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' }); return fs.createReadStream(file).pipe(res);
+  }
   return json(res, 404, { error: 'Not found' });
 }
 

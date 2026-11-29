@@ -48,7 +48,7 @@ The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole
 **As an officer** (the **▦ Officer desk** tab, which updates live the moment any report or status changes, in every open window):
 
 7. See open tickets, total residents, high-priority count and resolved count. Show **Active** complaints (closed ones hidden) or **All**, and sort by priority, number of residents, or latest report.
-8. Click **AS-1001**. It shows the officer, the deadline, a summary and the history.
+8. Click **AS-1001**, either in the list or as its circle on the **Complaint map** (OpenStreetMap; circle size = residents affected, colour = priority). It shows the officer, the deadline, a summary and the history.
 9. Click **Resolved**. A **Citizen says "not fixed"** button appears, because a resident can only dispute a repair that has been claimed. Click it: the ticket is **Reopened**, and the call log records a follow-up call to the resident.
 10. Click **Generate appeal**. The ticket is **escalated to a senior officer**, and the appeal letter opens with the ticket's facts and full timeline, ready to copy.
 11. Click **CPGRAMS draft**. You get a combined complaint, ready to copy, for a Common Service Centre operator to submit on the national portal. The operator handles the OTP and CAPTCHA.
@@ -82,6 +82,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | 👥 **Group duplicates** | A new report with the same category and landmark joins the open ticket, and the resident count goes up |
 | ⚖️ **Prioritise** | **Critical:** an emergency, or an injury with 20+ residents. **High:** an injury, or 10+ residents. **Normal:** everything else |
 | 🏢 **Route with a deadline** | Each category maps to a department, an officer and a service deadline (for example pothole → Public Works, 2 days; water → Water Works, 1 day) |
+| 🗺 **Show it on a map** | Real OpenStreetMap maps (Leaflet). After a report, the citizen's map zooms to the location. The officer's map shows every complaint, sized by residents affected and coloured by priority; click a circle to open the ticket. Landmark coordinates come from OpenStreetMap |
 | 🔊 **Speak back** | The confirmation is read aloud in the resident's language using the device's built-in voice (`speechSynthesis`) |
 | 🔁 **Verify the fix** | Once an officer marks a ticket resolved, a resident's "not fixed" reopens it and the event goes into its history |
 | 📜 **Escalate** | Generates an appeal letter to a senior officer, with the ticket's facts and timeline as evidence |
@@ -161,7 +162,8 @@ flowchart LR
 ├── server.js            # HTTP server, model screening, rule engine, grouping, workflow, JSON storage
 ├── public/
 │   ├── index.html       # Citizen screen + officer desk (single page)
-│   └── voice.js         # Spoken confirmations in 5 languages
+│   ├── voice.js         # Spoken confirmations in 5 languages
+│   └── vendor/leaflet/  # Leaflet 1.9.4 map library (BSD licence), bundled so no CDN is needed
 ├── stt/
 │   ├── server.py        # Speech-to-text service: Whisper via faster-whisper, stdlib HTTP server
 │   └── Dockerfile       # python:3.11-slim + faster-whisper, model kept in a volume
@@ -195,6 +197,7 @@ The prototype needs no API keys. `.env.example` also lists a placeholder for a c
 | Browser `speechSynthesis` | Spoken confirmations | Free, on the device | The confirmation still shows on screen |
 | Ollama + Qwen3 4B (local, open-weight) | Screening out non-complaints | Free, runs on your own hardware; no per-request cost | The keyword rules screen reports instead. The app keeps working, but more borderline text may get through or be rejected |
 | Local rule engine | Category, landmark, urgency | Free, offline | No outside AI service is involved |
+| OpenStreetMap tiles + Leaflet (open source) | Maps | Free (OSM tile usage policy; credit shown on the map) | Markers and the ticket list still work; only the map background is missing |
 | Google Fonts | Typography | Free | Falls back to system fonts |
 
 No paid API is involved, so the service costs almost nothing per complaint. Both AI models run locally, and each has a fallback: browser speech recognition for Whisper, and the rule engine for the screening model. So the service keeps working if a model is slow, missing or swapped out. Cloud models can be added the same way later.
@@ -218,7 +221,8 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 - Speech is **dictated into the report**. The agent does not yet ask spoken follow-up questions or read back a summary for a yes/no confirmation.
 - Grouping uses the **same landmark**, not a distance radius.
 - Officer updates, phone calls and resident verification are **simulated** in the officer desk and call log. No real calls are placed.
-- The map is an illustration. Landmark coordinates are stored but not yet drawn on a real map.
+- Locations come from 5 known landmarks; a complaint that names no known landmark is flagged "Location needs review" and is not placed on the map. Lanka Crossing is placed at the junction outside BHU's Lanka Gate, as OpenStreetMap has no named point for it.
+- Map tiles load from OpenStreetMap's public servers, which is fine for a demo; a real deployment should use its own tile server or a tile provider.
 - Keyword coverage is strongest for Hindi and English; Tamil, Bengali and Marathi cover the common words for each issue type.
 - On a CPU, the local models take about 9 seconds to transcribe a recording and about 5 seconds to screen a report (longer the first time, while each model loads). A GPU makes both much faster.
 - Speech recognition uses the language picked on screen. If someone speaks Tamil with Hindi selected, Whisper writes the Tamil in Devanagari. Bengali recognition is the weakest of the five languages.
@@ -230,7 +234,7 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 1. **A fully voice-led conversation.** The agent asks for missing details, reads back a summary, and takes a spoken "haan" or "nahi" for every step, including verification and appeal consent.
 2. **Better speech and understanding.** Whisper fine-tuned on Indian languages and dialects such as Bhojpuri (e.g. AI4Bharat's models), tested on recordings of real residents, plus a stronger model for context ("light nahi aa rahi": the power supply or a streetlight?) and follow-up questions, with today's rule engine kept as the fallback.
 3. **Real channels.** A missed-call number and WhatsApp voice notes, outbound voice calls for updates and verification, and automatic appeals when a deadline passes.
-4. **Officer tools.** A live map with clusters, audio evidence on each ticket, and deadline countdowns.
+4. **Officer tools.** GPS location from the resident's phone, a ward boundary layer on the map, audio evidence on each ticket, and deadline countdowns.
 5. **Pilot.** One partner town of about 1 lakh residents, targeting 1,000 voice complaints in 3 months. We'll measure first-time users, unaided completion in noisy settings, dialect accuracy, false closures caught, time to a confirmed repair, and the share of residents who say the issue was actually fixed (target: above the national ~6 in 10).
 
 
