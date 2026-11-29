@@ -20,6 +20,10 @@ const CHAT_LLM_TIMEOUT_MS = Number(process.env.CHAT_LLM_TIMEOUT_MS || 10000);
 // Open-source speech-to-text service (stt/, Whisper via faster-whisper). Empty = browser speech only.
 const STT_URL = String(process.env.STT_URL || '').replace(/\/$/, '');
 const STT_TIMEOUT_MS = Number(process.env.STT_TIMEOUT_MS || 90000);
+// Spoken-language detection (the same stt/ service running only a small language-ID model).
+const LID_URL = String(process.env.LID_URL || '').replace(/\/$/, '');
+const LID_TIMEOUT_MS = Number(process.env.LID_TIMEOUT_MS || 10000);
+const AGENT_LANGUAGES = 'hi,en,ta,bn,mr';
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const now = () => new Date().toISOString();
 
@@ -222,10 +226,25 @@ async function validateComplaint(description) {
   };
 }
 
+// Status checks for the optional services. When a service isn't running, Docker's DNS can stall
+// for seconds on its name (and hold up lookups for the others), so a failed check is remembered
+// for a minute and not retried on every request or conversation turn.
+const unreachableUntil = new Map();
+async function probe(url, timeoutMs) {
+  const host = new URL(url).host;
+  if ((unreachableUntil.get(host) || 0) > Date.now()) throw new Error(`${host} recently unreachable`);
+  try {
+    return await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  } catch (error) {
+    unreachableUntil.set(host, Date.now() + 60000);
+    throw error;
+  }
+}
+
 async function getModelStatus() {
   if (!OLLAMA_URL) return 'off; keyword rules active';
   try {
-    const response = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
+    const response = await probe(`${OLLAMA_URL}/api/tags`, 1500);
     if (!response.ok) return 'starting; keyword rules active';
     const data = await response.json();
     const ready = (data.models || []).some(model => model.name === OLLAMA_MODEL || model.name.startsWith(`${OLLAMA_MODEL}:`));
@@ -295,13 +314,24 @@ function readRawBody(req, limit) {
 async function getSpeechStatus() {
   if (!STT_URL) return { ready: false, label: 'browser speech only' };
   try {
-    const response = await fetch(`${STT_URL}/health`, { signal: AbortSignal.timeout(1500) });
+    const response = await probe(`${STT_URL}/health`, 1500);
     const data = await response.json();
     if (data.status === 'ready') return { ready: true, label: `${data.model} ready` };
     if (data.status === 'error') return { ready: false, label: `${data.model} failed to load; browser speech active` };
     return { ready: false, label: `${data.model} loading (first start downloads it); browser speech active` };
   } catch {
     return { ready: false, label: 'off; browser speech active' };
+  }
+}
+async function getLanguageIdStatus() {
+  if (!LID_URL) return { ready: false, label: 'off' };
+  try {
+    const response = await probe(`${LID_URL}/health`, 3000);
+    const data = await response.json();
+    if (data.lid_status === 'ready') return { ready: true, label: `whisper ${data.lid_model} ready` };
+    return { ready: false, label: `whisper ${data.lid_model} ${data.lid_status === 'error' ? 'failed to load' : 'loading'}` };
+  } catch {
+    return { ready: false, label: 'off' };
   }
 }
 function readBody(req) { return new Promise((resolve, reject) => { let raw = ''; req.on('data', chunk => { raw += chunk; if (raw.length > 1e6) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
@@ -348,8 +378,28 @@ async function route(req, res) {
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (url.pathname === '/api/health') {
+    // Language detection runs by default, so check it first, before the optional services.
+    const lid = await getLanguageIdStatus();
     const [model, speech] = await Promise.all([getModelStatus(), getSpeechStatus()]);
-    return json(res, 200, { ok: true, model, modelName: OLLAMA_MODEL, speech: speech.label, speechReady: speech.ready });
+    return json(res, 200, { ok: true, model, modelName: OLLAMA_MODEL, speech: speech.label, speechReady: speech.ready, languageId: lid.label, languageIdReady: lid.ready });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/detect-language') {
+    // Which of the agent's languages is being spoken in this clip (no transcription).
+    if (!LID_URL) return json(res, 503, { error: 'Language detection is not configured.' });
+    let audio;
+    try { audio = await readRawBody(req, MAX_AUDIO_BYTES); } catch (error) { return json(res, error.status || 400, { error: error.message }); }
+    if (!audio.length) return json(res, 400, { error: 'No audio received.' });
+    try {
+      const response = await fetch(`${LID_URL}/detect?candidates=${AGENT_LANGUAGES}`, {
+        method: 'POST', body: audio, signal: AbortSignal.timeout(LID_TIMEOUT_MS),
+        headers: { 'Content-Type': req.headers['content-type'] || 'application/octet-stream' }
+      });
+      const data = await response.json();
+      if (!response.ok) return json(res, response.status === 503 ? 503 : 422, { error: data.error || 'Could not detect the language.' });
+      return json(res, 200, data);
+    } catch (error) {
+      return json(res, 503, { error: `Language detection unavailable: ${error.message}` });
+    }
   }
   if (req.method === 'POST' && url.pathname === '/api/transcribe') {
     // The browser uploads its raw recording; the local Whisper service turns it into text.

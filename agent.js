@@ -109,9 +109,17 @@ module.exports = function createAgent(deps) {
 
   // Short replies ("haan", "2") keep the conversation's language; a sentence, or a switch to a
   // different script, changes it. The agent never asks the citizen to change language.
-  function updateLanguage(s, text, hint) {
+  // `heard` is the language detected from the audio itself (Whisper language-ID), which is more
+  // reliable than the transcript when the recogniser wrote Tamil speech in Devanagari, say.
+  function updateLanguage(s, text, hint, heard) {
     const detected = detectLanguage(text, hint);
-    if (words(text).length >= 2 || detected === 'ta' || detected === 'bn') s.lang = detected;
+    const scriptLocked = detected === 'ta' || detected === 'bn';
+    // Hindi vs Marathi: Marathi marker words in the transcript beat a small model's guess.
+    if ((heard === 'hi' || heard === 'mr') && (detected === 'hi' || detected === 'mr') && /[ऀ-ॿ]/.test(text)) { s.lang = detected; return; }
+    // Hinglish often sounds "English" to a small model; Hindi words in the transcript settle it.
+    if (heard === 'en' && detected === 'hi') { s.lang = 'hi'; return; }
+    if (SUPPORTED.includes(heard) && !scriptLocked && (heard !== 'en' || !/[ऀ-ॿ]/.test(text))) { s.lang = heard; return; }
+    if (words(text).length >= 2 || scriptLocked) s.lang = detected;
   }
 
   async function extract(s, text) {
@@ -302,11 +310,17 @@ module.exports = function createAgent(deps) {
     }
     s.touched = Date.now();
     if (s.done) return reply(s, s.turns.at(-1)?.text || '');
+    if (event === 'language' && SUPPORTED.includes(body.detected)) {
+      // The citizen spoke another language than the recogniser expected: switch, ask to repeat.
+      s.lang = body.detected;
+      const q = s.step === 'complaint' ? { text: '', options: [] } : question(s, s.step);
+      return reply(s, [line(s, 'switchLanguage'), q.text].filter(Boolean).join(' '), q.options);
+    }
     const text = String(body.text || '').trim().slice(0, 1000);
     if (event === 'silence' || !text) return onSilence(s);
     s.silences = 0;
     s.turns.push({ role: 'user', text, at: new Date().toISOString() });
-    updateLanguage(s, text, body.speechLanguage);
+    updateLanguage(s, text, body.speechLanguage, body.heardLanguage);
     return onMessage(s, text, typeof body.confidence === 'number' ? body.confidence : undefined);
   }
 
