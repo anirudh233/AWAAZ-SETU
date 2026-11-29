@@ -12,6 +12,10 @@ const OLLAMA_URL = String(process.env.OLLAMA_URL || '').replace(/\/$/, '');
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3:4b';
 // CPU inference runs at roughly 10 tokens/s, so keep the wait bounded and fall back to keywords.
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS || 25000);
+// Open-source speech-to-text service (stt/, Whisper via faster-whisper). Empty = browser speech only.
+const STT_URL = String(process.env.STT_URL || '').replace(/\/$/, '');
+const STT_TIMEOUT_MS = Number(process.env.STT_TIMEOUT_MS || 90000);
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const now = () => new Date().toISOString();
 
 // Live updates: every save bumps `version` and pushes it to open pages over Server-Sent Events,
@@ -26,10 +30,10 @@ setInterval(() => { for (const client of liveClients) client.write(': keep-alive
 // Aliases are matched as whole words (see hasTerm), so 'assi' no longer matches 'passing'.
 const landmarks = [
   { name: 'Hanuman Mandir', aliases: ['hanuman mandir', 'hanuman temple', 'hanumn mandr', 'हनुमान मंदिर'], ward: 'Dashashwamedh', lat: 25.3109, lng: 83.0107 },
-  { name: 'Assi Ghat', aliases: ['assi', 'assi ghat', 'अस्सी घाट', 'अस्सी', 'அஸ்ஸி*'], ward: 'Bhelupur', lat: 25.2895, lng: 83.0067 },
+  { name: 'Assi Ghat', aliases: ['assi', 'assi ghat', 'अस्सी घाट', 'अस्सी', 'असी घाट', 'அஸ்ஸி*'], ward: 'Bhelupur', lat: 25.2895, lng: 83.0067 },
   { name: 'Lanka Crossing', aliases: ['lanka', 'lanka crossing', 'लंका', 'லங்கா*', 'লঙ্কা ক্রসিং*'], ward: 'Bhelupur', lat: 25.2821, lng: 83.0058 },
   { name: 'Godowlia Crossing', aliases: ['godowlia', 'godolia', 'गोदौलिया*', 'गोदोलिया*'], ward: 'Dashashwamedh', lat: 25.3077, lng: 83.0103 },
-  { name: 'BHU Gate', aliases: ['bhu', 'bhu gate', 'बीएचयू'], ward: 'Nagwa', lat: 25.2677, lng: 82.9913 }
+  { name: 'BHU Gate', aliases: ['bhu', 'bhu gate', 'बीएचयू', 'बीएच्यू'], ward: 'Nagwa', lat: 25.2677, lng: 82.9913 }
 ];
 
 const departments = {
@@ -83,7 +87,11 @@ function nextTicketId() {
 function cleanText(text) { return String(text || '').toLowerCase().normalize('NFKC').replace(/[.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim(); }
 
 // Split into words in any script: letters, combining marks (Indic vowel signs) and digits.
-function tokenize(text) { return cleanText(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean); }
+// Speech recognition spells the same Hindi word several ways (गड्ढा, गढ्ढा, गड़ा, गढ़ा, गड्डा). Fold
+// these variants together on both the text and the keywords: drop the nukta dot (ड़ → ड), treat
+// ढ as ड, and collapse doubled consonants (ड्ड → ड). All five spellings above become 'गडा'.
+function foldDevanagari(text) { return text.replace(/़/g, '').replace(/ढ/g, 'ड').replace(/([क-ह])्\1/g, '$1'); }
+function tokenize(text) { return foldDevanagari(cleanText(text)).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean); }
 
 // A term matches whole words, so 'aag' (fire) no longer matches 'aage' (ahead) and 'nal' (tap)
 // no longer matches 'national'. A trailing '*' matches word prefixes, which suits suffix-heavy
@@ -101,11 +109,13 @@ function hasTerm(tokens, term) {
 }
 function matchesAny(text, terms) { const tokens = tokenize(text); return terms.some(term => hasTerm(tokens, term)); }
 
+// Besides standard spellings, the lists include spellings Whisper speech recognition actually
+// produces for these words (e.g. 'गर्धा' for 'गड्ढा', 'कच्रा' for 'कचरा'), measured on test recordings.
 const categoryTerms = [
-  ['pothole', ['pothole*', 'gaddha', 'gaddhe', 'gadda', 'gadde', 'khadda', 'khadde', 'hole', 'holes', 'road toot*', 'road broken', 'broken road', 'sadak toot*', 'tooti sadak', 'गड्ढा', 'गड्ढे', 'गड्डा', 'खड्डा', 'खड्डे', 'खड्ड्या*', 'सड़क टूट*', 'टूटी सड़क', 'குழி*', 'பள்ளம்*', 'গর্ত*']],
+  ['pothole', ['गड्ढों', 'गर्धा', 'pothole*', 'gaddha', 'gaddhe', 'gadda', 'gadde', 'khadda', 'khadde', 'hole', 'holes', 'road toot*', 'road broken', 'broken road', 'sadak toot*', 'tooti sadak', 'गड्ढा', 'गड्ढे', 'गड्डा', 'खड्डा', 'खड्डे', 'खड्ड्या*', 'सड़क टूट*', 'टूटी सड़क', 'குழி*', 'பள்ளம்*', 'গর্ত*']],
   ['water', ['water', 'paani', 'pani', 'पानी', 'nal', 'नल', 'tap', 'leak*', 'pipeline*', 'tanker', 'जल', 'पाणी*', 'தண்ணீர்*', 'குடிநீர்*', 'জল*', 'পানি*']],
-  ['garbage', ['garbage', 'kachra', 'kachara', 'kooda', 'kuda', 'कचरा', 'कूड़ा', 'कचऱ्या*', 'rubbish', 'trash', 'waste', 'dump*', 'safai', 'सफाई', 'குப்பை*', 'ময়লা*', 'আবর্জনা*']],
-  ['streetlight', ['streetlight*', 'street light*', 'lamp*', 'street bulb', 'light pole', 'khamba', 'batti', 'बत्ती', 'स्ट्रीट लाइट', 'पथदिवा*', 'पथदिवे', 'தெரு விளக்கு*', 'விளக்கு*', 'রাস্তার আলো', 'বাতি*']],
+  ['garbage', ['garbage', 'kachra', 'kachara', 'kooda', 'kuda', 'कचरा', 'कूड़ा', 'कच्रा', 'कचऱ्या*', 'rubbish', 'trash', 'waste', 'dump*', 'safai', 'सफाई', 'குப்பை*', 'ময়লা*', 'আবর্জনা*']],
+  ['streetlight', ['streetlight*', 'street light*', 'lamp*', 'street bulb', 'light pole', 'khamba', 'batti', 'बत्ती', 'स्ट्रीट लाइट', 'स्ट्रीटलाइट*', 'सट्रीट लाइट*', 'स्टीट लाइट*', 'पथदिवा*', 'पथदिवे', 'தெரு விளக்கு*', 'விளக்கு*', 'রাস্তার আলো', 'বাতি*']],
   ['power', ['power cut', 'power', 'electricity', 'bijli', 'बिजली', 'current nahi', 'light nahi', 'outage', 'blackout', 'transformer*', 'वीज*', 'மின்சாரம்*', 'மின்வெட்டு*', 'বিদ্যুৎ*', 'কারেন্ট*', 'লোডশেডিং*']],
   ['drain', ['drain*', 'naali', 'nali', 'naala', 'nala', 'nullah', 'नाली', 'नाला', 'sewer*', 'sewage', 'gutter*', 'waterlog*', 'गटार*', 'கால்வாய்*', 'சாக்கடை*', 'নর্দমা*', 'ড্রেন*']],
   ['ration', ['ration', 'pension', 'राशन', 'पेंशन', 'रेशन*', 'पेन्शन*', 'ரேஷன்*', 'ஓய்வூதியம்*', 'রেশন*', 'পেনশন*']]
@@ -246,6 +256,27 @@ function priorityFor(ticket) {
 }
 function addHistory(ticket, event, actor = 'System') { ticket.history.push({ event, actor, at: now() }); }
 function json(res, status, body) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' }); res.end(JSON.stringify(body)); }
+function readRawBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    // On overflow, stop keeping data but let the upload drain, so the 413 reply reaches the client.
+    req.on('data', chunk => { size += chunk.length; if (size > limit) { chunks.length = 0; reject(Object.assign(new Error('Recording is too long. Please keep it under a minute.'), { status: 413 })); } else chunks.push(chunk); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+async function getSpeechStatus() {
+  if (!STT_URL) return { ready: false, label: 'browser speech only' };
+  try {
+    const response = await fetch(`${STT_URL}/health`, { signal: AbortSignal.timeout(1500) });
+    const data = await response.json();
+    if (data.status === 'ready') return { ready: true, label: `${data.model} ready` };
+    if (data.status === 'error') return { ready: false, label: `${data.model} failed to load; browser speech active` };
+    return { ready: false, label: `${data.model} loading (first start downloads it); browser speech active` };
+  } catch {
+    return { ready: false, label: 'starting; browser speech active' };
+  }
+}
 function readBody(req) { return new Promise((resolve, reject) => { let raw = ''; req.on('data', chunk => { raw += chunk; if (raw.length > 1e6) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
 function sendUpdate(ticket, message, result = 'Simulated answer') {
   const call = { id: `CALL-${Date.now()}`, ticketId: ticket.id, direction: 'outbound', language: 'hi/en', script: message, result, reply: result === 'Simulated answer' ? 'No' : '', at: now() };
@@ -259,7 +290,30 @@ async function route(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
-  if (url.pathname === '/api/health') return json(res, 200, { ok: true, model: await getModelStatus(), modelName: OLLAMA_MODEL });
+  if (url.pathname === '/api/health') {
+    const [model, speech] = await Promise.all([getModelStatus(), getSpeechStatus()]);
+    return json(res, 200, { ok: true, model, modelName: OLLAMA_MODEL, speech: speech.label, speechReady: speech.ready });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/transcribe') {
+    // The browser uploads its raw recording; the local Whisper service turns it into text.
+    if (!STT_URL) return json(res, 503, { error: 'Speech service is not configured.' });
+    let audio;
+    try { audio = await readRawBody(req, MAX_AUDIO_BYTES); } catch (error) { return json(res, error.status || 400, { error: error.message }); }
+    if (!audio.length) return json(res, 400, { error: 'No audio received.' });
+    const language = String(url.searchParams.get('language') || '').replace(/[^a-z]/gi, '').slice(0, 5);
+    try {
+      const response = await fetch(`${STT_URL}/transcribe?language=${language}`, {
+        method: 'POST', body: audio, signal: AbortSignal.timeout(STT_TIMEOUT_MS),
+        headers: { 'Content-Type': req.headers['content-type'] || 'application/octet-stream' }
+      });
+      const data = await response.json();
+      if (!response.ok) return json(res, response.status === 503 ? 503 : 422, { error: data.error || 'Could not transcribe the recording.' });
+      return json(res, 200, { text: data.text, language: data.language, seconds: data.seconds, model: data.model });
+    } catch (error) {
+      console.warn(`Speech service unavailable: ${error.message}`);
+      return json(res, 503, { error: 'Speech service is unavailable right now. Please try again or type your report.' });
+    }
+  }
   if (req.method === 'GET' && url.pathname === '/api/tickets') return json(res, 200, { tickets: db.tickets, calls: db.calls, landmarks: db.landmarks, version, bootId });
   if (req.method === 'GET' && url.pathname === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
