@@ -1,279 +1,212 @@
 # Awaaz Setu (आवाज़ सेतु)
 
-**A voice agent that takes civic complaints in any Indian language and follows them until they are actually fixed.**
+**Report a civic problem by speaking, in your own language, and have it followed until it is actually fixed.**
 
-> 🔗 **Live demo:** _coming soon_ · 🎥 **Demo video:** _coming soon_ · 📄 **Idea doc:** Activity 1, Draft 4
+Today people report potholes, garbage, broken streetlights and water problems by typing into grievance portals such as CPGRAMS. Awaaz Setu lets them say it instead. It works out what the problem is and where, groups it with reports from neighbours, sends it to the right department with a deadline, and keeps following up.
+
+> 🎥 **Demo video:** _YouTube link_ · 📊 **Pitch deck:** [`docs/pitch-deck.pdf`](docs/pitch-deck.pdf) · 🌐 **Live link (optional):** _link_
+
+---
+
+## ▶️ Run it in one command (no API keys needed)
+
+```bash
+git clone https://github.com/anirudh233/AWAAZ-SETU.git
+cd AWAAZ-SETU
+docker compose up --build
+```
+
+Open **<http://localhost:3000>** in **Google Chrome** or **Edge**. Those browsers support speech input. Other browsers can still type.
+
+- **No `.env` file and no API keys are needed.** All understanding runs locally on built-in rules.
+- **No npm packages.** The server uses only Node.js built-in modules, so there is nothing to install.
+- Data is saved in a Docker volume. **Reset demo ↻** (top right) restores the seeded tickets.
+- To stop: `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the saved data.
+
+**Without Docker** (Node.js 20+): run `npm start`, then open <http://localhost:3000>.
+
+---
+
+## 🧪 Try it in 2 minutes
+
+The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole at **Hanuman Mandir**, has already been reported by **49 residents**.
+
+**As a citizen** (the **◉ Citizen call** tab):
+
+1. Choose your language: हिन्दी, English, தமிழ், বাংলা or मराठी.
+2. Tap **🎙 Speak** and say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"*. You can also type the sentence, or use Hinglish such as *"Hanuman mandir ke saamne bada gaddha hai"*.
+3. Tap **Review and submit report →**. The app:
+   - detects a **pothole** at **Hanuman Mandir** and notices the **injury** ("gir gaya")
+   - **adds your report to the existing ticket AS-1001**, so 50 residents have now reported it
+   - raises the priority to **Critical**, because there is an injury and more than 20 reports
+   - **reads the confirmation aloud in your language**: ticket number, place and number of reports
+4. Try an emergency, for example *"bijli ka taar gir gaya hai, aag lag sakti hai"* ("a power line has fallen, there could be a fire"). The app tells you to **call 112 now**.
+5. Try a new problem at another landmark, for example *"Naali band hai Godowlia crossing ke paas"* ("the drain is blocked near Godowlia crossing"). This creates a new ticket for the **Drainage** department with a 2-day deadline.
+
+**As an officer** (the **▦ Officer desk** tab, which refreshes every 3 seconds):
+
+6. See open tickets, total residents, high-priority count and resolved count. Sort by priority, number of residents, or newest.
+7. Click **AS-1001**. It shows the officer, the deadline, a summary and the history.
+8. Click **Resolved**, then **Citizen says "not fixed"**. The ticket is **Reopened**, and the call log records a follow-up call to the resident.
+9. Click **Generate appeal**. The ticket is **escalated to a senior officer**.
+10. Click **CPGRAMS draft**. You get a combined complaint, ready to copy, for a Common Service Centre operator to submit on the national portal. The operator handles the OTP and CAPTCHA.
 
 ---
 
 ## The problem
 
-A deep pothole opens on a town's main road. A schoolboy falls off his bicycle, and an elderly man twists his ankle in it at night. A month later the pothole is still there. Some residents gave up on the online portal. Others filed complaints that went to the wrong department, or were marked "resolved" with no repair.
+- India's central grievance portal (CPGRAMS) receives **over 25 lakh complaints a year**. Those are only the people who managed to type one.
+- Only about **10.6% of Indians speak English** and about **19% cannot read or write**. Many people speak their mother tongue fluently but cannot write it, and dialects such as Bhojpuri and Marwari are mostly spoken.
+- Complaints are often closed without a real repair. In the government's January 2026 feedback calls, **4,263 of 11,012 citizens (about 4 in 10) were unhappy** with how their complaint was resolved.
+- The same pothole gets reported by dozens of people as separate complaints, so officers can't see how big a problem is.
 
-CPGRAMS gets **over 25 lakh grievances a year**, and that counts only people who managed to file one. Only about **10.6% of Indians speak English** and nearly **19% cannot read or write**. Many people speak their mother tongue fluently but have never learned to write it, and dialects such as Bhojpuri and Marwari are mostly spoken. In the government's own feedback calls for January 2026, **4,263 of 11,012 citizens (about 4 in 10) were not satisfied** with how their complaint was closed.
+## Who it's for
 
-## What Awaaz Setu does
+Daily wage workers, homemakers, elderly pensioners and small shopkeepers in small towns, villages and urban slums. They can explain a problem fluently but struggle to type it in English or in their own script. **Ward officers** benefit too: they get grouped, prioritised tickets with a location and a deadline, instead of scattered duplicate complaints.
 
-A resident taps one button and speaks in any language, dialect or mix of languages:
+**Scale:** at least 25 lakh grievances a year are already filed by people who can type. The people who can't are the larger, hidden demand. Our first target is a pilot in one town of about 1 lakh residents, aiming for 1,000 voice complaints in 3 months.
 
-> *"Hanuman mandir ke saamne bada gaddha hai. Kal ek bachcha gir gaya."*
+---
 
-The agent then does the rest:
+## What the prototype does
 
-| Step | What happens |
+| Capability | How it works today |
 |---|---|
-| **1. Listen** | Transcribes noisy, code-mixed speech and detects the language |
-| **2. Ask** | Asks at most 2 short follow-up questions, only for details that are missing (where? since when? anyone hurt?) |
-| **3. Confirm** | Reads back a one-line summary. The resident says *haan* or *nahi* |
-| **4. Route** | Works out the location from landmarks, assigns the department and officer, and sets a 7-day deadline |
-| **5. Group** | If the same issue is already open within 200 m, the complaint joins that ticket. The affected count and priority go up, and injuries are tracked |
-| **6. Update** | Sends voice updates in the resident's language |
-| **7. Verify** | When the officer marks the ticket resolved, the agent asks the resident *"Is it really fixed?"* A spoken **"nahi"** reopens it |
-| **8. Escalate** | If the deadline passes, the agent asks for consent, then drafts a formal appeal with evidence (affected count, audio, dates) |
-
-Every screen works without reading: large icons, colour-coded status, and every message is also played aloud.
-
----
-
-## Demo walkthrough (acceptance test)
-
-This scenario must pass end to end on the hosted link:
-
-1. A citizen records a **Hinglish pothole complaint over traffic noise**.
-2. The agent asks **one follow-up**, and the citizen answers.
-3. The agent reads back a summary. The citizen says **"haan"** and hears the ticket number read digit by digit.
-4. The complaint is **merged into an existing cluster of 15 pothole reports**, and the agent says how many others reported it.
-5. On the officer dashboard, the officer sees the cluster on the map and clicks **Mark resolved**.
-6. The citizen gets a simulated voice call, *"Is it really fixed?"*, and says **"nahi"**. The ticket is **reopened** and the officer is flagged.
-7. A demo control **fast-forwards past the deadline**. The citizen consents, and a **formal appeal letter** is generated.
-
-> Judges without a microphone, or who don't speak Hindi, can press **"Try a sample complaint"**. It plays pre-recorded clips (Hindi, Tamil, Bhojpuri, Hinglish with traffic noise) through the same pipeline.
+| 🎙 **Speak your complaint** | The browser's Web Speech API transcribes Hindi, English, Tamil, Bengali or Marathi into the report |
+| 🧠 **Understand it** | A local rule engine sorts the complaint into one of 8 categories (pothole, water, garbage, streetlight, power, drain, ration/pension, other). Its keywords cover English, Hindi in Latin script (Hinglish), and Devanagari |
+| 📍 **Find the place from landmarks** | Matches spoken landmarks, including spelling and transcription errors (*"hanumn mandr"*), to known places with a ward and coordinates |
+| 🚨 **Detect emergencies and injuries** | Phrases such as *aag*, *live wire*, *तार गिर* or *accident* trigger a "call 112" warning. Phrases such as *chot*, *gir gaya*, *घायल* or *injured* mark an injury |
+| 👥 **Group duplicates** | A new report with the same category and landmark joins the open ticket, and the resident count goes up |
+| ⚖️ **Prioritise** | **Critical:** an emergency, or an injury with 20+ residents. **High:** an injury, or 10+ residents. **Normal:** everything else |
+| 🏢 **Route with a deadline** | Each category maps to a department, an officer and a service deadline (for example pothole → Public Works, 2 days; water → Water Works, 1 day) |
+| 🔊 **Speak back** | The confirmation is read aloud in the resident's language using the device's built-in voice (`speechSynthesis`) |
+| 🔁 **Verify the fix** | If the resident says the issue is "not fixed", the ticket reopens and the event goes into its history |
+| 📜 **Escalate** | Generates an appeal to a senior officer, with the ticket's timeline as evidence |
+| 🏛 **CPGRAMS mode** | For cities that aren't partners, drafts one combined complaint for a Common Service Centre operator to submit |
+| 📞 **Follow-up calls** | Status updates and verification calls are simulated and recorded in the call log |
 
 ---
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    subgraph Browser["Citizen app (mobile web)"]
-        MIC["🎙️ Mic button<br/>MediaRecorder + noise suppression"]
-        VAD["Voice activity detection<br/>2.5 s end-of-speech"]
-        PLAY["🔊 Auto-play replies<br/>0.75x / 1x"]
+    subgraph Browser["Browser: public/index.html + voice.js"]
+        MIC["🎙 Web Speech API<br/>hi / en / ta / bn / mr"]
+        FORM["Citizen report<br/>text · landmark · injury"]
+        TTS["🔊 speechSynthesis<br/>confirmation in user's language"]
+        DASH["Officer desk<br/>polls every 3 s"]
     end
 
-    subgraph API["Next.js API routes (Vercel)"]
-        TURN["/api/voice/turn"]
-        STT["Speech-to-text<br/>Sarvam (Indic, code-mixed)"]
-        AGENT["Agent brain<br/>Claude: structured JSON"]
-        TTS["Text-to-speech<br/>Sarvam (reply in user's language)"]
-        DEDUP["Dedup + routing<br/>landmark → lat/lng → 200 m cluster"]
+    subgraph Server["server.js (Node.js, no dependencies)"]
+        API["REST API"]
+        CLS["Category classifier<br/>multilingual keywords"]
+        LMK["Landmark resolver<br/>exact + fuzzy match"]
+        URG["Emergency / injury detector"]
+        GRP["Grouping + priority<br/>same category + landmark"]
+        WF["Workflow<br/>status · history · calls<br/>appeal · CPGRAMS draft"]
     end
 
-    subgraph DB["Supabase"]
-        PG[("Postgres<br/>tickets, reports, events")]
-        ST[("Storage<br/>audio evidence")]
-        RT["Realtime<br/>push updates"]
-    end
+    DB[("data/db.json<br/>(Docker volume)")]
 
-    OFF["Officer dashboard<br/>Leaflet map, clusters, deadlines"]
-
-    MIC --> VAD --> TURN
-    TURN --> STT --> AGENT --> TTS --> PLAY
-    AGENT --> DEDUP --> PG
-    TURN --> ST
-    PG --> RT --> PLAY
-    OFF <--> PG
+    MIC --> FORM --> API
+    API --> CLS & LMK & URG --> GRP --> WF --> DB
+    API -- ticket --> TTS
+    DASH <--> API
 ```
 
-### One conversational turn
+**How a report is processed:**
 
-```mermaid
-sequenceDiagram
-    participant U as Citizen
-    participant B as Browser
-    participant S as /api/voice/turn
-    participant STT as Sarvam STT
-    participant LLM as Claude
-    participant TTS as Sarvam TTS
-    participant DB as Supabase
+1. The resident speaks. Chrome transcribes in the chosen language and the text fills the report.
+2. `POST /api/tickets`, and the server:
+   - normalises the text (`NFKC`, lowercase, punctuation removed)
+   - scores it against each category's keyword list and picks the best match
+   - resolves the landmark: an exact alias first (Latin or Devanagari), then a fuzzy prefix match
+   - checks for emergency and injury phrases
+3. If an open ticket has the same category and landmark, the report is **added** to it and the priority is recalculated. Otherwise a **new ticket** `AS-####` is created with a department, an officer and a deadline.
+4. The server writes everything to `data/db.json` and returns the ticket.
+5. The browser reads the confirmation aloud in the resident's language. The officer desk picks up the change within 3 seconds.
+6. When the officer changes the status, each update appends to the ticket history and adds an entry to the call log. If the resident says "not fixed", the ticket reopens. An appeal or a CPGRAMS draft can be generated from the full history.
 
-    U->>B: speaks (noisy, Hinglish)
-    B->>B: noiseSuppression + VAD trims silence
-    B->>S: audio blob + session_id
-    S->>DB: store audio, load session state
-    S->>STT: audio
-    STT-->>S: transcript + language code
-    S->>LLM: transcript + session state + landmark list
-    LLM-->>S: JSON {issue, landmark_id, injuries,<br/>missing_fields, next_action, reply_text}
-    alt next_action = file_ticket
-        S->>DB: find open ticket of same type within 200 m
-        S->>DB: merge into it or create new ticket, add report
-    end
-    S->>TTS: reply_text in user's language
-    TTS-->>S: audio
-    S-->>B: reply audio + transcript + ticket state
-    B->>U: plays reply
-```
+### API
 
----
-
-## Tech stack
-
-| Layer | Choice | Why |
+| Method | Path | Purpose |
 |---|---|---|
-| Frontend | **Next.js 15 (App Router) + TypeScript + Tailwind** | One codebase for the citizen app, officer dashboard and API, deployed with one click |
-| Speech-to-text | **Sarvam AI** (Saarika) | Built for Indian languages and code-mixed speech, with automatic language detection |
-| Text-to-speech | **Sarvam AI** (Bulbul), falling back to the browser's `speechSynthesis` | Natural Indic voices. The fallback keeps the demo working if the API fails |
-| Agent / NLU | **Claude** (`claude-opus-5-5`, configurable) using structured outputs | Understands meaning in context ("gaddha" = pothole), picks the landmark, writes the follow-up question and the appeal letter |
-| Database + storage + realtime | **Supabase** (Postgres, Storage, Realtime) | Free tier. Realtime lets the officer's "resolved" click reach the citizen instantly |
-| Maps | **Leaflet + OpenStreetMap** with marker clustering | Free, no API key |
-| Audio capture | `MediaRecorder` + `getUserMedia({noiseSuppression, echoCancellation, autoGainControl})` + `@ricky0123/vad-web` | Filters traffic and crowd noise. A 2.5 s silence timeout means slow speakers are not cut off |
-| Hosting | **Vercel** (app) + **Supabase** (data) | Free, HTTPS (needed for mic access), stable public URL |
+| `GET` | `/api/health` | Health check and engine status |
+| `GET` | `/api/tickets` | All tickets, call log and landmarks |
+| `POST` | `/api/tickets` | File a report. Body: `{description, landmark?, name?, language?, injury?}`. Returns `{ticket, duplicate, emergency}` |
+| `POST` | `/api/tickets/:id/status` | Officer update. Body: `{status, note?}` with status `New`, `Assigned`, `In progress`, `Resolved`, `Closed`, `Reopened` or `Escalated` |
+| `POST` | `/api/tickets/:id/verify` | Resident's answer. Body: `{answer: "yes" \| "no"}`. "no" reopens the ticket |
+| `POST` | `/api/tickets/:id/appeal` | Escalate to a senior officer |
+| `POST` | `/api/tickets/:id/cpgrams` | Draft a combined complaint for CPGRAMS |
+| `POST` | `/api/reset` | Restore the demo data |
 
-### Key design decisions
+### Project structure
 
-- **Reports vs tickets.** Each resident's complaint is a `report`. Reports on the same issue are grouped under one `ticket`. The affected count is the number of distinct reporters, and the injury count is summed across reports. This is what turns 50 pothole complaints into one high-priority ticket.
-- **Landmark-first location.** People say "near Hanuman mandir", not coordinates. The seeded `landmarks` table (name, aliases, lat/lng, ward) goes into the agent prompt, and the agent returns a `landmark_id`. If the match is unclear, it asks a follow-up question. No geocoding API is needed.
-- **Fast yes/no, then the model.** A dictionary match handles common answers instantly (*haan, ha, ji, theek hai, aamam, avunu, ho, yes / nahi, na, illa, ledu, no*). Anything else goes to the model.
-- **Low-confidence handling.** If the transcript is empty or very short, or the agent marks it `unclear`, the reply is *"Thoda shor hai, kya aap phir se bol sakte hain?"* After two failures, the agent offers a callback.
-- **Tone rules in the system prompt.** Replies are under 25 words, in the user's last-used language, and warm and respectful. The agent never blames the user, never promises a repair date, and responds to injuries with empathy.
-- **Simulated phone and WhatsApp.** Calls and voice notes appear as in-app "incoming call" cards that auto-play audio. The architecture leaves room to add Exotel/Twilio and the WhatsApp Business API later.
-- **Demo mode and guardrails.** Setting `DEMO_MODE=true` serves cached responses for the sample clips, so the hosted demo survives API outages. Per-IP rate limiting protects the API keys on the public URL.
+```
+.
+├── server.js            # HTTP server, rule engine, grouping, workflow, JSON storage
+├── public/
+│   ├── index.html       # Citizen screen + officer desk (single page)
+│   └── voice.js         # Spoken confirmations in 5 languages
+├── Dockerfile           # node:20-slim, runs as the non-root node user
+├── docker-compose.yml   # One command, port 3000, named volume for data
+├── .env.example         # Optional settings (the app runs without a .env)
+└── package.json         # npm start → node server.js
+```
+
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | Port the server listens on |
+
+The prototype needs no API keys. `.env.example` also lists a placeholder for a cloud AI key, for the roadmap below. The current code does not read it.
 
 ---
 
-## Data model
+## What it depends on, and what happens if a service fails
 
-```
-wards        (id, name, geojson)
-landmarks    (id, name, aliases[], lat, lng, ward_id)
-departments  (id, name, issue_types[])
-officers     (id, name, department_id, ward_id, escalation_officer_id)
+| Dependency | Used for | Cost | If it becomes unavailable |
+|---|---|---|---|
+| Browser Web Speech API (Chrome/Edge) | Speech to text | Free, no key | Residents can type. The roadmap adds Sarvam or Bhashini speech-to-text on the server, with this as a fallback |
+| Browser `speechSynthesis` | Spoken confirmations | Free, on the device | The confirmation still shows on screen |
+| Local rule engine | Category, landmark, urgency | Free, offline | No outside AI service is involved |
+| Google Fonts | Typography | Free | Falls back to system fonts |
 
-tickets      (id, code, issue_type, landmark_id, lat, lng, ward_id, department_id, officer_id,
-              status, priority, affected_count, injury_count, deadline_at, created_at, updated_at)
-reports      (id, ticket_id, citizen_phone, language, audio_url, transcript,
-              english_summary, injuries, duration_text, created_at)
-ticket_events(id, ticket_id, type, actor, payload, created_at)   -- full history / evidence trail
-sessions     (id, citizen_phone, language, state jsonb, turns jsonb, created_at)
-notifications(id, citizen_phone, ticket_id, kind, text, audio_url, read, created_at)
-appeals      (id, ticket_id, consent_at, letter_markdown, created_at)
-```
-
-**Ticket status flow:**
-`Open → In progress → Resolved-pending-check → Closed`
-`Resolved-pending-check → Reopened` when the citizen says "no"
-`Open / Reopened → Appealed` when the deadline has passed and the citizen consents
-
-**Seed data:** 1 town, 5 wards, 10 landmarks, 6 departments with officers, and 30 sample complaints, including a **pothole cluster of 15** near Hanuman Mandir.
+Because the core logic needs no paid API, the service costs almost nothing per complaint. Cloud AI will be added as an **upgrade on top of** the rule engine, not a replacement for it, so the service keeps working if a provider becomes costly or goes down.
 
 ---
 
-## Project structure (planned)
+## Limitations of this prototype
 
-```
-awaaz-setu/
-├── app/
-│   ├── page.tsx                      # Citizen app: one big mic button
-│   ├── complaints/page.tsx           # "My complaints": colour icons + audio
-│   ├── officer/page.tsx              # Officer dashboard: map + ticket queue
-│   ├── officer/tickets/[id]/page.tsx # Ticket detail: audio, transcript, translation, deadline
-│   ├── appeal/[id]/page.tsx          # Printable appeal letter
-│   └── api/
-│       ├── voice/turn/route.ts       # audio → STT → agent → (dedup) → TTS
-│       ├── tickets/route.ts
-│       ├── tickets/[id]/resolve/route.ts
-│       ├── tickets/[id]/verify/route.ts
-│       ├── tickets/[id]/appeal/route.ts
-│       └── demo/fast-forward/route.ts
-├── components/                       # MicButton, IncomingCall, TicketCard, ClusterMap...
-├── lib/
-│   ├── stt.ts  tts.ts                # Sarvam clients (+ fallbacks)
-│   ├── agent.ts                      # Claude prompt + JSON schema
-│   ├── dedup.ts                      # haversine + clustering
-│   ├── yesno.ts                      # multilingual yes/no lexicon
-│   └── supabase.ts
-├── supabase/
-│   ├── migrations/                   # schema
-│   └── seed.sql                      # demo town
-├── public/samples/                   # sample complaint clips
-└── docs/
-    └── test-scenarios.md             # voice test scenarios dictated with Wispr Flow
-```
+- Speech is **dictated into the report**. The agent does not yet ask spoken follow-up questions or read back a summary for a yes/no confirmation.
+- Grouping uses the **same landmark**, not a distance radius.
+- Officer updates, phone calls and resident verification are **simulated** in the officer desk and call log. No real calls are placed.
+- The map is an illustration. Landmark coordinates are stored but not yet drawn on a real map.
+- Keyword coverage is strongest for Hindi and English. Tamil, Bengali and Marathi currently work for speech input and spoken confirmations.
 
----
+## Roadmap (finale)
 
-## Getting started
+1. **A fully voice-led conversation.** The agent asks for missing details, reads back a summary, and takes a spoken "haan" or "nahi" for every step, including verification and appeal consent.
+2. **Better speech and understanding.** Sarvam or Bhashini speech-to-text for noisy, code-mixed speech and dialects such as Bhojpuri, plus an LLM for context ("light nahi aa rahi": the power supply or a streetlight?), with today's rule engine kept as the fallback.
+3. **Real channels.** A missed-call number and WhatsApp voice notes, outbound voice calls for updates and verification, and automatic appeals when a deadline passes.
+4. **Officer tools.** A live map with clusters, audio evidence on each ticket, and deadline countdowns.
+5. **Pilot.** One partner town of about 1 lakh residents, targeting 1,000 voice complaints in 3 months. We'll measure first-time users, unaided completion in noisy settings, dialect accuracy, false closures caught, time to a confirmed repair, and the share of residents who say the issue was actually fixed (target: above the national ~6 in 10).
 
-### Prerequisites
-- Node.js 20+
-- A [Supabase](https://supabase.com) project (free tier)
-- A [Sarvam AI](https://www.sarvam.ai) API key
-- An [Anthropic](https://console.anthropic.com) API key
+## Launch plan
 
-### Setup
-
-```bash
-git clone https://github.com/anirudh233/AWAAZ-SETU.git
-cd AWAAZ-SETU
-npm install
-cp .env.example .env.local   # fill in the keys below
-
-# create schema + demo data
-npx supabase db push
-psql "$SUPABASE_DB_URL" -f supabase/seed.sql
-
-npm run dev                  # http://localhost:3000
-```
-
-### Environment variables
-
-| Variable | Purpose |
-|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public key for the browser and Realtime |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only key for writes |
-| `SARVAM_API_KEY` | Speech-to-text and text-to-speech |
-| `ANTHROPIC_API_KEY` | Agent reasoning |
-| `LLM_MODEL` | Defaults to `claude-opus-5-5` |
-| `DEMO_MODE` | `true` serves cached responses for the sample clips |
-| `RATE_LIMIT_PER_MIN` | Per-IP limit on `/api/voice/turn` |
-
-### Deploy
-1. Push to GitHub, then import the repo in Vercel.
-2. Add the environment variables in the Vercel project settings.
-3. Run the migration and seed against the Supabase project.
-4. Open `https://<project>.vercel.app`. HTTPS is required for microphone access.
-
----
-
-## Built with Wispr Flow
-
-Following the hackathon brief, we used **Wispr Flow** to dictate the voice test scenarios and agent prompts. Speaking them, rather than typing, let us capture realistic, informal, code-mixed phrasing at different speeds. The dictated scenarios are in [`docs/test-scenarios.md`](docs/test-scenarios.md) and drive the sample clips and regression checks.
-
----
-
-## How we'll measure impact (pilot)
-
-- Share of complaints filed by first-time portal users
-- Share of users who finish the voice flow without help, including in noisy settings
-- Accuracy on dialects and mixed languages
-- Number of false closures caught by the verification call
-- Median time from complaint to confirmed repair, compared with the town's baseline
-- Share of residents who say the issue was actually fixed (target: above the national ~6 in 10)
-
-**Pilot target:** one town of about 1 lakh residents, 1,000 voice complaints in 3 months.
-
-## Known limitations and risks
-
-- **Officers not acting** is the biggest risk. We address it by starting with a partner city that uses the dashboard, by making delays visible through deadlines and grouped tickets, and by escalating automatically through appeals.
-- **Misheard dialects or vague locations** ("near the tea shop"). We address this with follow-up questions and a read-back confirmation before anything is filed.
-- **The prototype simulates phone calls and WhatsApp.** A missed-call number and WhatsApp integration are future work.
-- **Non-partner cities** would need a CSC operator to submit to CPGRAMS (OTP and CAPTCHA). In this prototype, that path only produces the combined complaint draft.
+- **Months 0–3:** partner with one municipality whose ward officers use the officer desk. Reach residents through ward councillors, ASHA and anganwadi workers, self-help groups, kirana-shop posters and Common Service Centres.
+- **Months 3–9:** add the missed-call and WhatsApp channels, and expand to nearby towns through municipal bodies.
+- **After that:** CPGRAMS and state-portal mode in non-partner areas, with CSC operators submitting the combined complaints.
 
 ## Team
 
-_Add names, roles and links._
+| Name | GitHub | Role |
+|---|---|---|
+| _Name_ | [s0um0r0y](https://github.com/s0um0r0y) | _Role_ |
+| _Name_ | [Joelviju](https://github.com/Joelviju) | _Role_ |
+| _Name_ | [anirudh233](https://github.com/anirudh233) | _Role_ |
 
 ## License
 
