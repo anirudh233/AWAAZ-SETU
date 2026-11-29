@@ -1,0 +1,71 @@
+{
+  "_comment": "Example sentences for the multilingual-e5-small classifier (stt/nlu.py). A new sentence gets the label of its closest example. Mix scripts and languages, and include Hinglish, since romanised Hindi embeds differently from Devanagari.",
+  "category": {
+    "pothole": [
+      "सड़क पर बड़ा गड्ढा है", "road mein bahut bada khadda hai", "there is a big pothole near the market",
+      "road toot gaya hai", "the road is badly damaged and broken", "sadak bilkul kharab ho gayi hai",
+      "gaddhe mein gaadi phas gayi", "टूटी सड़क से रोज़ एक्सीडेंट होते हैं", "रस्त्यावर मोठा खड्डा आहे",
+      "சாலையில் பெரிய குழி உள்ளது", "রাস্তায় বড় গর্ত হয়েছে", "road pe gadde hi gadde hain",
+      "the road surface has cracked and caved in", "sadak dhans gayi hai"
+    ],
+    "water": [
+      "नल में पानी नहीं आ रहा", "paani ki supply teen din se band hai", "there is no water supply in our area",
+      "pipeline leak ho rahi hai", "dirty water is coming from the tap", "ganda paani aa raha hai",
+      "पीने का पानी गंदा है", "पाणी येत नाही", "குடிநீர் வரவில்லை", "জল আসছে না",
+      "the water tank has been empty for days", "nal mein pani bilkul nahi aata", "water pipe burst on the road"
+    ],
+    "garbage": [
+      "कचरा कई दिनों से नहीं उठाया गया", "kachra pada hua hai badbu aa rahi hai", "garbage has not been collected for a week",
+      "the dustbin is overflowing on the street", "safai wala nahi aata", "कचऱ्याचे ढीग साचले आहेत",
+      "குப்பை அள்ளப்படவில்லை", "ময়লা পরিষ্কার হয়নি", "a dead animal is lying on the road and smelling",
+      "plastic waste dumped near the park", "gali mein kooda jama hai", "कूड़े का ढेर लगा है"
+    ],
+    "streetlight": [
+      "स्ट्रीट लाइट खराब है", "gali ki batti nahi jal rahi", "the streetlight is not working at night",
+      "the lamp post is broken and it is dark", "khambe ki light band hai", "पथदिवा बंद आहे",
+      "தெரு விளக்கு எரியவில்லை", "রাস্তার আলো জ্বলছে না", "it is very dark on our street at night",
+      "raat ko gali mein andhera rehta hai", "रात में सड़क पर अंधेरा रहता है"
+    ],
+    "power": [
+      "बिजली नहीं है सुबह से", "light chali gayi hai kal se", "there has been a power cut for many hours",
+      "transformer kharab ho gaya hai", "no electricity in the whole colony", "वीज गेली आहे",
+      "மின்சாரம் இல்லை", "বিদ্যুৎ নেই", "voltage bahut kam aa raha hai", "bijli baar baar ja rahi hai",
+      "हमारे मोहल्ले में बिजली कटौती है"
+    ],
+    "drain": [
+      "नाली बंद है", "naali ka paani sadak par aa gaya", "the drain is blocked and overflowing",
+      "sewer line choked and there is a bad smell", "barish ke baad paani bhar gaya", "गटार तुंबले आहे",
+      "சாக்கடை அடைத்துள்ளது", "নর্দমা বন্ধ হয়ে গেছে", "waterlogging on the road after rain",
+      "nala jam ho gaya hai", "गंदा पानी सड़क पर बह रहा है"
+    ],
+    "ration": [
+      "राशन नहीं मिला", "ration dukaan wala ration nahi de raha", "my pension has not come for three months",
+      "old age pension has stopped", "ration card mein naam nahi hai", "रेशन मिळाले नाही",
+      "ரேஷன் கிடைக்கவில்லை", "পেনশন আসেনি", "widow pension not received", "पेंशन बंद हो गई है",
+      "kotedar ration kam deta hai"
+    ],
+    "other": [
+      "stray dogs are attacking children", "awaara kutte bachchon ko kaat rahe hain", "illegal construction is blocking the road",
+      "a tree has fallen on the road", "पेड़ गिर गया है रास्ता बंद है", "the park is not maintained",
+      "mosquitoes are breeding, we need fogging", "loud noise from a factory at night", "आवारा पशु सड़क पर घूम रहे हैं",
+      "encroachment on the footpath", "machhar bahut ho gaye hain"
+    ],
+    "not_complaint": [
+      "hello how are you", "namaste kaise ho", "what is your name", "test test one two three",
+      "thank you", "good morning", "tell me a joke", "मैं ठीक हूँ", "aaj mausam accha hai",
+      "who won the cricket match", "asdf qwerty", "kya haal hai", "nothing", "हेलो", "ok bye"
+    ]
+  },
+  "yesno": {
+    "yes": [
+      "yes that is correct", "haan bilkul sahi hai", "हाँ यही बात है", "ji haan", "that's right",
+      "you understood correctly", "हो बरोबर आहे", "ஆமாம் சரிதான்", "হ্যাঁ ঠিক আছে", "sahi samjhe aap",
+      "exactly", "yes someone got hurt", "haan ek aadmi ghayal hua"
+    ],
+    "no": [
+      "no that is wrong", "nahi galat hai", "नहीं ऐसा नहीं है", "that's not right", "you got it wrong",
+      "bilkul nahi", "नाही चुकीचे आहे", "இல்லை தவறு", "না ভুল হয়েছে", "aisa nahi hai",
+      "nobody was hurt", "kisi ko kuch nahi hua", "not at all"
+    ]
+  }
+}
