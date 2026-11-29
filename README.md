@@ -4,8 +4,6 @@
 
 Today people report potholes, garbage, broken streetlights and water problems by typing into grievance portals such as CPGRAMS. Awaaz Setu lets them say it instead. It works out what the problem is and where, groups it with reports from neighbours, sends it to the right department with a deadline, and keeps following up.
 
-> 🎥 **Demo video:** _YouTube link_ · 📊 **Pitch deck:** [`docs/pitch-deck.pdf`](docs/pitch-deck.pdf) · 🌐 **Live link (optional):** _link_
-
 ---
 
 ## ▶️ Run it in one command (no API keys needed)
@@ -207,7 +205,3 @@ Because the core logic needs no paid API, the service costs almost nothing per c
 | _Name_ | [s0um0r0y](https://github.com/s0um0r0y) | _Role_ |
 | _Name_ | [Joelviju](https://github.com/Joelviju) | _Role_ |
 | _Name_ | [anirudh233](https://github.com/anirudh233) | _Role_ |
-
-## License
-
-MIT
