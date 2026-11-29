@@ -11,9 +11,24 @@ services:
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
       STT_URL: http://stt:8000
+      LID_URL: http://lid:8000
     volumes:
       # Named volume preserves the image's node-user ownership on Linux.
       - awaaz-data:/app/data
+    restart: unless-stopped
+
+  # Spoken-language detection: a small Whisper model (base, ~145 MB download, ~250 MB RAM) that
+  # only identifies which language the citizen is speaking, in about half a second per turn.
+  # Runs by default. The app starts without waiting for it; until it is ready, the language is
+  # worked out from the transcript and the language picker.
+  lid:
+    build: ./stt
+    environment:
+      WHISPER_MODEL: none
+      WHISPER_LID_MODEL: ${WHISPER_LID_MODEL:-base}
+    volumes:
+      - whisper-models:/models
+    mem_limit: 600m
     restart: unless-stopped
 
   # Open-source speech-to-text (Whisper via faster-whisper), used for "Auto detect" language mode

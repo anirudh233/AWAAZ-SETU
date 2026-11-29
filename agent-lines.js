@@ -11,6 +11,14 @@ const LINES = {
     bn: 'নমস্কার! আমি আওয়াজ সেতু। বলুন, আপনার এলাকায় কী সমস্যা হচ্ছে?',
     mr: 'नमस्कार! मी आवाज सेतू. सांगा, तुमच्या भागात काय समस्या आहे?'
   },
+  // Said when the spoken language turned out to differ from the one the recogniser was listening for.
+  switchLanguage: {
+    hi: 'ठीक है, अब मैं हिन्दी में बात करूँगा। कृपया अपनी बात फिर से बोलिए।',
+    en: "Okay, I'll continue in English. Please say that again.",
+    ta: 'சரி, இனி தமிழில் பேசுவேன். தயவுசெய்து மீண்டும் சொல்லுங்கள்.',
+    bn: 'ঠিক আছে, এখন থেকে বাংলায় কথা বলব। দয়া করে আবার বলুন।',
+    mr: 'ठीक आहे, आता मी मराठीत बोलेन. कृपया पुन्हा सांगा.'
+  },
   unclear: {
     hi: 'आवाज़ साफ़ नहीं आई। कृपया थोड़ा पास से फिर से बोलिए।',
     en: "Sorry, I couldn't hear that clearly. Please speak a little closer and try again.",

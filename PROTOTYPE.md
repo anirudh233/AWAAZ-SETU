@@ -10,7 +10,7 @@ From the repository root, run:
 docker compose up --build
 ```
 
-This starts the app alone, in seconds, with nothing to download. Open <http://localhost:3000> in Chrome or Edge. Stop the app with Ctrl+C. Use **Reset demo** in the app to restore the seeded tickets.
+This starts the app and a small spoken-language detection service (Whisper base, ~145 MB, downloaded on first start). Open <http://localhost:3000> in Chrome or Edge. Stop the app with Ctrl+C. Use **Reset demo** in the app to restore the seeded tickets.
 
 To also run the optional local AI models (Whisper large-v3-turbo for speech, Qwen3 1.7B on Ollama), run:
 

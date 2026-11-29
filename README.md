@@ -20,7 +20,8 @@ docker compose up --build
 
 Open **<http://localhost:3000>** in **Chrome or Edge** and allow microphone access.
 
-- **Starts in seconds, with nothing to download, no `.env` file and no API keys.** The voice agent runs on built-in multilingual rules, the browser's own speech recognition (Chrome/Edge) and the device's voices. No audio or text is sent to a cloud AI service.
+- **No `.env` file and no API keys.** The voice agent runs on built-in multilingual rules, the browser's own speech recognition (Chrome/Edge) and the device's voices. The app opens straight away.
+- **Spoken-language detection is on by default.** A small open-source model (**Whisper base**, ~145 MB, downloaded on first start, ~250 MB RAM) runs in a `lid` container and identifies which language each citizen is speaking, in about a second. Until it is ready, the language comes from the transcript and the picker.
 - **Optional local AI models** (open source, run on your machine): `docker compose --profile ai up --build` also starts **Whisper large-v3-turbo** (speech to text with automatic language detection, ~1.2 GB RAM) and **Qwen3 1.7B** via [Ollama](https://ollama.com) (a small model the agent asks only when the rules can't tell what a complaint is about, ~1.5 GB RAM). The first start downloads about 3 GB. Give Docker at least 4 GB of memory (Docker Desktop → Settings → Resources). Each service has a memory cap, so a model can't take down the Docker engine. Use `WHISPER_MODEL=small` on low-memory machines.
 - **No npm packages.** The server uses only Node.js built-in modules, so there is nothing to install.
 - Data is saved in a Docker volume. **Reset demo ↻** (top right) restores the seeded tickets.
@@ -38,7 +39,7 @@ The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole
 
 **As a citizen** (the **◉ Citizen call** tab):
 
-1. Choose the language you will speak: हिन्दी / Hinglish (default), English, தமிழ், বাংলা or मराठी. The agent always answers in the language you actually speak, and you can switch mid-conversation.
+1. Leave the language on **🌐 Auto detect**, or pick a starting language (हिन्दी / Hinglish, English, தமிழ், বাংলা, मराठी). Either way the agent **detects the language from your voice** and answers in the language you actually speak. The label under the picker shows what it detected.
 2. Tap the **🎙 mic**. The agent greets you aloud, then the mic opens by itself. Say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"* ("there's a big pothole in front of Hanuman Mandir; a child fell yesterday").
 3. The agent has everything it needs, so it **reads it back**: *"मैंने समझा: हनुमान मंदिर के पास सड़क का गड्ढा। किसी को चोट भी लगी है। क्या यह सही है?"* ("Here's what I understood: a pothole near Hanuman Mandir. Someone was hurt. Is that correct?"). Say **"haan"** ("yes") or tap the button. The report **joins ticket AS-1001**, now with 50 residents and **Critical** priority, and the agent says so aloud.
 4. Now give it less to go on: *"bhaiya road pe bahut bada gaddha hai"* ("brother, there's a really big pothole on the road"). The agent **asks where**, then **whether anyone was hurt**, then reads back. The bar above the chat shows what it has understood so far (problem, place, injury, language).
@@ -78,6 +79,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | Capability | How it works today |
 |---|---|
 | 💬 **Talk it through** | A voice agent holds a conversation in Hindi, Hinglish, English, Tamil, Bengali or Marathi. It asks only for what is missing (the problem, the place, whether anyone was hurt), reads the complaint back and waits for a spoken yes or no before filing. Unclear audio, silence, corrections and repeated misunderstandings each have a defined response, ending with a hand-off to staff if needed. Every reply comes from a script file in all five languages, so answers are instant and always in the citizen's language |
+| 🌐 **Detects the spoken language** | The browser's recogniser needs to be told a language, so each turn's audio is also recorded and checked by a small local Whisper model. If you're speaking something else (Tamil into a Hindi recogniser, say), the agent switches: it re-transcribes the clip with local Whisper large-v3-turbo when that's running, or tells you in Tamil that it switched and asks you to repeat. It only overrides when the model is confident or the recogniser looks unsure, and stops checking once two turns agree, so later turns have no extra delay. The transcript has the last word on Hindi vs Marathi (marker words) and Hinglish vs English (Hindi words in Latin letters) |
 | 🎙 **Hands-free voice** | The agent speaks, then the mic opens by itself; tap to interrupt. Speech to text uses the browser's recogniser (Chrome/Edge) for fast turns, or the optional local **Whisper large-v3-turbo** for automatic language detection. Answer buttons and typing work at every step |
 | 🧠 **Understand it** | A multilingual rule engine sorts the complaint into one of 8 categories (pothole, water, garbage, streetlight, power, drain, ration/pension, other). Its keywords cover English, Hinglish, Hindi and Marathi in Devanagari, Tamil and Bengali. Real complaints that no keyword covers go to the Municipal Helpdesk for a person to sort |
 | 📍 **Find the place from landmarks** | Matches spoken landmarks as whole words in Latin, Devanagari, Tamil or Bengali script, and tolerates spelling and transcription errors (*"hanumn mandr"*) |
@@ -162,6 +164,7 @@ flowchart LR
 |---|---|---|
 | `GET` | `/api/health` | Health check, screening-model status and speech-model status (`speechReady`) |
 | `POST` | `/api/chat` | One turn of the voice conversation. Body: `{sessionId?, event: "start" \| "message" \| "silence", text?, language?, speechLanguage?, confidence?}`. Returns `{sessionId, reply, language, step, options, slots, done, ticket?, duplicate?, endReason?}` |
+| `POST` | `/api/detect-language` | Which of hi, en, ta, bn, mr is spoken in a recording (no transcription). Body: raw audio. Returns `{language, probability, top, seconds}` |
 | `POST` | `/api/transcribe?language=auto` | Speech to text with automatic language detection. Set `language=hi` (or another supported code) to force a language. Body: raw recording (webm, ogg, mp4 or wav, up to 15 MB). Returns `{text, language, seconds, model}`, or `503` while the speech model is loading |
 | `GET` | `/api/tickets` | All tickets, call log and landmarks |
 | `POST` | `/api/tickets` | File a report. Body: `{description, landmark?, name?, language?, injury?}`. Returns `{ticket, duplicate, emergency, screenedBy}`, or `422` if it isn't a civic complaint |
@@ -202,6 +205,8 @@ flowchart LR
 | `OLLAMA_MODEL` | `qwen3:1.7b` | Small model for screening and for the agent's category fallback |
 | `OLLAMA_TIMEOUT_MS` | `25000` | How long report screening waits for the model before falling back to the keyword rules |
 | `CHAT_LLM_TIMEOUT_MS` | `10000` | How long the voice agent waits for the model during a conversation |
+| `LID_URL` | set by Docker Compose to `http://lid:8000` | Spoken-language detection service. Leave empty to detect language from the transcript only |
+| `WHISPER_LID_MODEL` | `base` | Model for language detection (`tiny`, `base`, `small`; bigger is slower per turn) |
 | `STT_URL` | set by Docker Compose to `http://stt:8000` | Speech-to-text service (only running with `--profile ai`). Without it the browser's speech recognition is used |
 | `WHISPER_MODEL` | `large-v3-turbo` | Whisper model. `small` is about 3× faster and needs ~0.5 GB instead of ~1.2 GB, but makes many more mistakes (see below) |
 | `STT_TIMEOUT_MS` | `90000` | How long the app waits for a transcription |
@@ -214,6 +219,7 @@ The prototype needs no API keys. `.env.example` also lists a placeholder for a c
 
 | Dependency | Used for | Cost | If it becomes unavailable |
 |---|---|---|---|
+| Whisper base (open-weight, MIT licence), language identification only | Detecting the spoken language | Free, runs locally, ~250 MB RAM | The language comes from the transcript's script and words, and the picker |
 | Browser speech recognition (Chrome/Edge) | Speech to text in the conversation | Free, no key | Optional local Whisper takes over; residents can always type or tap answers |
 | Whisper large-v3-turbo (open-weight, MIT licence) via faster-whisper, optional | Speech to text with language detection | Free, runs on your own hardware; no per-request cost | The browser's own speech recognition takes over (Chrome/Edge), and residents can always type |
 | Browser `speechSynthesis` | The agent's voice | Free, on the device | Every reply is also shown on screen |
@@ -242,6 +248,7 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 
 - The agent's questions and replies are scripted, not generated, so it is reliable and instant but won't chat about unrelated topics. It understands what the keyword rules (and, with `--profile ai`, the small model) understand.
 - Browser speech recognition needs Chrome or Edge and an internet connection (it is Google's/Microsoft's service). Without it, use the optional local Whisper, or type.
+- Language detection was checked on synthetic (espeak) clips, where it was reliable for English and Hindi-vs-other but weak for robotic Tamil and Bengali voices; real speakers should do better, but this needs testing with real recordings. Because of that, it only overrides the recogniser when it is confident. Mid-call language changes are re-checked only when the recogniser is unsure.
 - Many devices have no Tamil, Bengali or Marathi voice; the reply is then shown as text only. Edge's online natural voices cover all five languages.
 - Grouping uses the **same landmark**, not a distance radius.
 - Officer updates, phone calls and resident verification are **simulated** in the officer desk and call log. No real calls are placed.

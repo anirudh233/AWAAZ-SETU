@@ -15,6 +15,7 @@
     idle: 'Tap the mic and start talking',
     listening: 'Listening… speak now (tap to finish)',
     transcribing: 'Converting your voice to text…',
+    detecting: 'Checking which language you spoke…',
     thinking: 'Understanding…',
     speaking: 'Speaking… tap the mic to interrupt',
     paused: 'Paused. Tap the mic to speak',
@@ -28,7 +29,9 @@
   };
 
   // handsFree: the mic reopens after every agent reply (voice mode). Typing alone leaves it off.
-  const chat = { sessionId: null, lang: 'hi', active: false, handsFree: false, done: false, busy: false, listening: false };
+  // lang: the language the agent replies in. recogLang: the language the browser recogniser listens
+  // for; it starts from the picker and follows the language detected in the citizen's voice.
+  const chat = { sessionId: null, lang: 'hi', recogLang: 'hi', lidConfirmed: 0, active: false, handsFree: false, done: false, busy: false, listening: false, typed: false };
   const chatEl = $('chat');
   const selectedLanguage = () => $('language').value;
 
@@ -96,6 +99,8 @@
 
   async function agentTurn(data) {
     chat.sessionId = data.sessionId; chat.lang = data.language || chat.lang;
+    // Without voice-based detection (or after typing), listen next in the language just used.
+    if (!lidAvailable() || chat.typed) chat.recogLang = chat.lang;
     const hasVoice = window.AwaazVoice?.hasVoice(chat.lang);
     bubble('agent', data.reply, hasVoice === false ? `${NAMES[chat.lang] || ''} · no ${NAMES[chat.lang] || ''} voice on this device, shown as text` : NAMES[chat.lang]);
     renderSlots(data.slots); renderOptions(data.options);
@@ -106,7 +111,7 @@
       const result = await window.AwaazVoice.speak(data.reply, chat.lang);
       if (result.interrupted) return; // the citizen tapped the mic; listening has already started
     }
-    if (data.done) { chat.active = false; chat.done = true; setStatus('done'); return; }
+    if (data.done) { chat.active = false; chat.done = true; releaseMic(); setStatus('done'); return; }
     if (chat.active && chat.handsFree) listen(); else setStatus('paused');
   }
 
@@ -117,13 +122,16 @@
     chat.active = true;
     window.AwaazVoice?.stop(); stopListening(true);
     bubble('user', display || text, extra.meta);
+    chat.typed = extra.meta === 'typed';
     const { meta, ...payload } = extra;
     callAgent({ event: 'message', text, ...payload });
   }
 
   function reset() {
     chatEl.innerHTML = ''; $('result').classList.remove('show'); renderSlots(null); renderOptions([]);
-    Object.assign(chat, { sessionId: null, done: false });
+    const picked = selectedLanguage();
+    Object.assign(chat, { sessionId: null, done: false, lidConfirmed: 0, recogLang: picked === 'auto' ? 'hi' : picked });
+    $('detectedLang').textContent = picked === 'auto' ? 'Detecting automatically' : `Starting in ${NAMES[picked]}, auto-detect on`;
   }
   function start() {
     reset();
@@ -148,8 +156,65 @@
   }
 
   // ---------- listening ----------
+  // Every turn: the browser's recogniser transcribes (fast), while the same audio is recorded and
+  // sent to the small local Whisper language-ID model. If the citizen is speaking a different
+  // language than the recogniser was set to, the agent switches: it re-transcribes the clip with
+  // local Whisper when that is running, or asks the citizen to repeat in the detected language.
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  const lidAvailable = () => canRecord && typeof lidReady !== 'undefined' && lidReady;
+  const whisperAvailable = () => canRecord && typeof speechReady !== 'undefined' && speechReady;
+  const wordCount = text => text.split(/\s+/).filter(Boolean).length;
+  // Could the recogniser's text be a correct transcript of this language? Tamil speech run through
+  // a Hindi recogniser comes back as (wrong) Devanagari, so it must be transcribed again.
+  function scriptFits(text, lang) {
+    if (lang === 'ta') return /[஀-௿]/.test(text);
+    if (lang === 'bn') return /[ঀ-৿]/.test(text);
+    if (lang === 'en') return !/[ऀ-ॿ஀-௿ঀ-৿]/.test(text);
+    return !/[஀-௿ঀ-৿]/.test(text); // hi, mr: Devanagari or Hinglish in Latin
+  }
+
+  let micStream = null;
+  async function getMicStream() {
+    if (micStream?.active) return micStream;
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true, channelCount: 1 } });
+    return micStream;
+  }
+  function releaseMic() { micStream?.getTracks().forEach(t => t.stop()); micStream = null; }
+
+  // Records alongside the browser recogniser, only to identify the language afterwards.
+  async function startSideRecording() {
+    try {
+      const recorder = new MediaRecorder(await getMicStream()), chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.start(250);
+      const blob = () => new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      return {
+        stop: () => new Promise(resolve => {
+          if (recorder.state === 'inactive') return resolve(blob());
+          recorder.onstop = () => resolve(blob()); recorder.stop();
+        }),
+        cancel: () => { if (recorder.state !== 'inactive') recorder.stop(); }
+      };
+    } catch { return null; }
+  }
+
+  async function detectSpokenLanguage(blob) {
+    try {
+      const res = await fetch('/api/detect-language', { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob, signal: AbortSignal.timeout(5000) });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.language && data.probability >= 0.6 ? data : null;
+    } catch { return null; }
+  }
+
+  async function transcribeWithWhisper(blob, language) {
+    const res = await fetch(`/api/transcribe?language=${encodeURIComponent(language)}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not transcribe the recording.');
+    return data;
+  }
+
   let recognition = null, heard = null;
   if (Recognition) {
     recognition = new Recognition();
@@ -165,47 +230,93 @@
       showInterim(`${heard.text} ${interim}`.trim());
     };
     recognition.onerror = e => { if (heard) heard.error = e.error; };
-    recognition.onend = () => {
+    recognition.onend = async () => {
       chat.listening = false; clearInterim();
       const h = heard; heard = null;
-      if (!h || h.cancelled) return;
+      if (!h || h.cancelled) { h?.side?.cancel(); return; }
       const text = h.text.trim();
-      if (text) {
-        const pct = h.confidence ? ` · ${Math.round(h.confidence * 100)}% sure` : '';
-        return sendUser(text, text, { confidence: h.confidence || undefined, meta: `${NAMES[chat.lang] || ''} · browser speech${pct}` });
+      if (!text) {
+        h.side?.cancel();
+        if (h.error === 'no-speech') return callAgent({ event: 'silence' });
+        if (h.error && h.error !== 'aborted') toast(SPEECH_ERRORS[h.error] || 'Speech input failed. You can type below instead.');
+        return setStatus('paused');
       }
-      if (h.error === 'no-speech') return callAgent({ event: 'silence' });
-      if (h.error && h.error !== 'aborted') toast(SPEECH_ERRORS[h.error] || 'Speech input failed. You can type below instead.');
-      setStatus('paused');
+      const blob = h.side ? await h.side.stop() : null;
+      handleHeard(text, h.confidence, blob, h.lang);
     };
   }
 
-  // Whisper (local, open source) when the language is set to auto-detect or the browser has no recogniser.
-  const useWhisper = () => canRecord && typeof speechReady !== 'undefined' && speechReady && (selectedLanguage() === 'auto' || !recognition);
+  async function handleHeard(text, confidence, blob, recogLang) {
+    const pct = confidence ? ` · ${Math.round(confidence * 100)}% sure` : '';
+    let meta = `${NAMES[recogLang]} recogniser${pct}`;
+    let detected = null;
+    // A word or two ("haan", "2") is too short to identify a language reliably, and once two turns
+    // have confirmed the language, skip detection so later turns have no extra delay.
+    // A very unsure recogniser can mean the citizen switched language, so check again then.
+    if (blob && blob.size > 2000 && wordCount(text) >= 3 && (chat.lidConfirmed < 2 || (confidence && confidence < 0.5))) {
+      setStatus('detecting');
+      detected = await detectSpokenLanguage(blob);
+    }
+    if (detected) {
+      meta += ` · detected ${NAMES[detected.language]} ${Math.round(detected.probability * 100)}%`;
+      if (detected.language === recogLang) { chat.lidConfirmed++; $('detectedLang').textContent = `Detected: ${NAMES[recogLang]}`; }
+      // The small model can be wrong, so only override a recogniser that looks unsure of itself,
+      // unless the model is very sure. A clear Hindi transcript isn't discarded on a weak "English".
+      const sure = detected.probability >= 0.85 || (detected.probability >= 0.6 && (!confidence || confidence < 0.7));
+      if (detected.language !== recogLang && sure) {
+        chat.lidConfirmed = 0;
+        chat.recogLang = detected.language;
+        $('detectedLang').textContent = `Detected: ${NAMES[detected.language]}`;
+        if (!scriptFits(text, detected.language)) {
+          if (whisperAvailable()) {
+            // Re-transcribe the same clip in the right language with local Whisper.
+            setStatus('transcribing'); showInterim('…');
+            try {
+              const data = await transcribeWithWhisper(blob, detected.language);
+              clearInterim();
+              if (data.text?.trim()) return sendUser(data.text.trim(), data.text.trim(), { heardLanguage: detected.language, meta: `${NAMES[detected.language]} · detected, re-transcribed by Whisper (local)` });
+            } catch { clearInterim(); }
+          }
+          // No local transcriber: switch the recogniser and ask again, in the detected language.
+          bubble('user', text, `${meta} · switching recogniser to ${NAMES[detected.language]}`);
+          return callAgent({ event: 'language', detected: detected.language });
+        }
+        toast(`Detected ${NAMES[detected.language]}`);
+      }
+    }
+    sendUser(text, text, { confidence: confidence || undefined, heardLanguage: detected?.language, meta });
+  }
 
-  function listen() {
+  async function listen() {
     if (chat.busy || chat.listening || !chat.active) return;
-    if (useWhisper()) return recordForWhisper();
     if (!recognition) {
+      if (whisperAvailable()) return recordForWhisper();
       setStatus('paused');
       toast(canRecord ? 'Voice input needs Chrome or Edge, or the optional Whisper service. You can type below.' : 'Voice input is not available here. You can type below.');
       return;
     }
-    const lang = selectedLanguage() === 'auto' ? chat.lang : selectedLanguage();
+    chat.listening = true; // claim the mic before the async recorder setup
+    const lang = chat.recogLang;
+    heard = { text: '', confidence: 0, error: null, cancelled: false, side: null, lang };
+    const h = heard;
+    if (lidAvailable()) h.side = await startSideRecording();
+    if (h.cancelled || heard !== h) { h.side?.cancel(); chat.listening = false; return; }
     recognition.lang = LOCALES[lang] || 'hi-IN';
-    heard = { text: '', confidence: 0, error: null, cancelled: false };
-    try { recognition.start(); } catch { heard = null; setStatus('paused'); toast('The microphone is busy. Please tap the mic again.'); }
+    try { recognition.start(); }
+    catch { heard = null; h.side?.cancel(); chat.listening = false; setStatus('paused'); toast('The microphone is busy. Please tap the mic again.'); }
   }
 
   let recording = null;
   function stopListening(cancel) {
-    if (recognition && chat.listening && heard) { if (cancel) heard.cancelled = true; cancel ? recognition.abort() : recognition.stop(); }
+    if (recognition && heard) { if (cancel) heard.cancelled = true; try { cancel ? recognition.abort() : recognition.stop(); } catch {} }
     if (recording) { if (cancel) recording.cancelled = true; if (recording.recorder.state !== 'inactive') recording.recorder.stop(); }
   }
 
+  // Browsers without a recogniser (e.g. Firefox): record, then local Whisper detects the language
+  // and transcribes in one step.
   async function recordForWhisper() {
     let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true, channelCount: 1 } }); }
+    try { stream = await getMicStream(); }
     catch (e) { toast(e.name === 'NotAllowedError' ? SPEECH_ERRORS['not-allowed'] : SPEECH_ERRORS['audio-capture']); setStatus('paused'); return; }
     const chunks = [], recorder = new MediaRecorder(stream);
     recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
@@ -226,20 +337,18 @@
     recording = { recorder, cancelled: false };
     recorder.onstop = async () => {
       const cancelled = recording?.cancelled; recording = null; chat.listening = false;
-      clearInterval(timer); stream.getTracks().forEach(t => t.stop()); ctx.close();
+      clearInterval(timer); ctx.close();
       if (cancelled) return;
       const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
       if (!spoke || blob.size < 1000) return callAgent({ event: 'silence' });
       setStatus('transcribing'); showInterim('…');
       try {
-        const lang = selectedLanguage() === 'auto' ? 'auto' : selectedLanguage();
-        const res = await fetch(`/api/transcribe?language=${encodeURIComponent(lang)}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob });
-        const data = await res.json();
+        const data = await transcribeWithWhisper(blob, 'auto');
         clearInterim();
-        if (!res.ok) throw new Error(data.error || 'Could not transcribe the recording.');
         const text = (data.text || '').trim();
         if (!text) return callAgent({ event: 'silence' });
-        sendUser(text, text, { speechLanguage: data.language, meta: `${NAMES[data.language] || data.language || ''} · Whisper (local)` });
+        if (NAMES[data.language]) { chat.recogLang = data.language; $('detectedLang').textContent = `Detected: ${NAMES[data.language]}`; }
+        sendUser(text, text, { speechLanguage: data.language, heardLanguage: NAMES[data.language] ? data.language : undefined, meta: `${NAMES[data.language] || data.language || ''} · detected and transcribed by Whisper (local)` });
       } catch (e) { clearInterim(); toast(e.message); setStatus('paused'); }
     };
     chat.listening = true; recorder.start(250); setStatus('listening');
@@ -255,7 +364,7 @@
     listen();
   };
   $('endBtn').onclick = () => {
-    window.AwaazVoice?.stop(); stopListening(true); chat.handsFree = false; setStatus(chat.done ? 'done' : 'paused');
+    window.AwaazVoice?.stop(); stopListening(true); releaseMic(); chat.handsFree = false; setStatus(chat.done ? 'done' : 'paused');
   };
   $('chatForm').onsubmit = e => {
     e.preventDefault();
@@ -264,6 +373,12 @@
     $('chatInput').value = '';
     sendUser(text, text, { meta: 'typed' });
   };
-  $('language').addEventListener('change', () => { if (selectedLanguage() !== 'auto') chat.lang = selectedLanguage(); });
+  // The picker sets the starting language; detection from the voice still switches it later.
+  $('language').addEventListener('change', () => {
+    const picked = selectedLanguage();
+    if (picked !== 'auto') { chat.lang = picked; chat.recogLang = picked; chat.lidConfirmed = 0; }
+    $('detectedLang').textContent = picked === 'auto' ? 'Detecting automatically' : `Starting in ${NAMES[picked]}, auto-detect on`;
+  });
   setStatus('idle'); renderSlots(null);
+  $('detectedLang').textContent = 'Detecting automatically';
 })();

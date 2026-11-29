@@ -1,12 +1,20 @@
 """Awaaz Setu speech-to-text service.
 
-Runs an open-source Whisper model (via faster-whisper / CTranslate2) on the local machine and
-exposes two endpoints:
+Runs open-source Whisper models (via faster-whisper / CTranslate2) on the local machine and
+exposes three endpoints:
 
-  GET  /health                     -> {"status": "loading" | "ready" | "error", "model": ...}
+  GET  /health                     -> {"status": "loading" | "ready" | "error" | "off", "model": ...,
+                                       "lid_status": ..., "lid_model": ...}
   POST /transcribe?language=hi     -> body is the raw audio recording (webm/ogg/mp4/wav)
                                       returns {"text", "language", "language_probability",
                                                "duration", "seconds"}
+  POST /detect?candidates=hi,en    -> spoken-language identification only (no transcription)
+                                      returns {"language", "probability", "top", "seconds"}
+
+Two models, each optional: WHISPER_MODEL transcribes (set "none" to skip it) and
+WHISPER_LID_MODEL only identifies the language. A small model such as "base" identifies the
+language in well under a second on a CPU, so the app can detect what a citizen is speaking on
+every turn while the browser's own recogniser does the fast transcription.
 
 No audio leaves the machine. The model is downloaded once into WHISPER_MODEL_DIR (a Docker
 volume) and loaded in a background thread, so the service answers /health immediately.
@@ -20,11 +28,15 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from faster_whisper import WhisperModel
+import numpy
+from faster_whisper import WhisperModel, decode_audio
 
 # large-v3-turbo was the best open model in our tests: 9% character errors on noisy Hindi, Hinglish,
 # Tamil and Marathi complaints, ~1.2 GB RAM. 'small' is 3x faster but misspells key words (40%).
 MODEL_NAME = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+# Language identification model. "none" disables it (then /detect uses the main model, if any).
+LID_MODEL_NAME = os.environ.get("WHISPER_LID_MODEL", "none")
+OFF = {"", "none", "off", "false", "0"}
 DEVICE = os.environ.get("WHISPER_DEVICE", "cpu")
 COMPUTE_TYPE = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
 MODEL_DIR = os.environ.get("WHISPER_MODEL_DIR", "/models")
@@ -49,11 +61,18 @@ DOMAIN_PROMPTS = {
 }
 
 state = {"status": "loading", "error": None, "model": None, "loaded_in": None}
+lid_state = {"status": "loading", "error": None, "model": None}
+# Whisper labels Hindi spoken with Urdu vocabulary as "ur"; for the app both are Hindi.
+LANGUAGE_ALIASES = {"ur": "hi"}
 # One transcription at a time: parallel runs would only fight over the same CPU cores.
 transcribe_lock = threading.Lock()
 
 
 def load_model():
+    if MODEL_NAME.lower() in OFF:
+        state["status"] = "off"
+        print("Transcription model disabled (WHISPER_MODEL=none)", flush=True)
+        return
     started = time.time()
     try:
         state["model"] = WhisperModel(
@@ -70,6 +89,56 @@ def load_model():
         state["status"] = "error"
         state["error"] = str(error)
         print(f"Whisper model '{MODEL_NAME}' failed to load: {error}", flush=True)
+
+
+def load_lid_model():
+    if LID_MODEL_NAME.lower() in OFF:
+        lid_state["status"] = "off"
+        return
+    try:
+        model = WhisperModel(LID_MODEL_NAME, device=DEVICE, compute_type=COMPUTE_TYPE, download_root=MODEL_DIR, cpu_threads=CPU_THREADS)
+        # Warm up once, so the first citizen's request isn't the slow one.
+        model.detect_language(audio=numpy.zeros(16000, dtype=numpy.float32))
+        lid_state["model"] = model
+        lid_state["status"] = "ready"
+        print(f"Language-ID model '{LID_MODEL_NAME}' ready", flush=True)
+    except Exception as error:  # noqa: BLE001 - report any load failure through /health
+        lid_state["status"] = "error"
+        lid_state["error"] = str(error)
+        print(f"Language-ID model '{LID_MODEL_NAME}' failed to load: {error}", flush=True)
+
+
+def lid_model():
+    if lid_state["status"] == "ready":
+        return lid_state["model"], LID_MODEL_NAME
+    if state["status"] == "ready":
+        return state["model"], MODEL_NAME
+    return None, None
+
+
+def detect(audio_path, candidates):
+    """Which of the candidate languages is being spoken (probabilities renormalised over them)."""
+    model, name = lid_model()
+    started = time.time()
+    audio = decode_audio(audio_path, sampling_rate=16000)
+    with transcribe_lock:
+        _, _, all_probs = model.detect_language(audio=audio, vad_filter=True, language_detection_segments=1)
+    scores = {}
+    for code, prob in all_probs:
+        code = LANGUAGE_ALIASES.get(code, code)
+        if not candidates or code in candidates:
+            scores[code] = scores.get(code, 0.0) + prob
+    total = sum(scores.values()) or 1.0
+    ranked = sorted(((code, prob / total) for code, prob in scores.items()), key=lambda x: -x[1])
+    best = ranked[0] if ranked else (None, 0.0)
+    return {
+        "language": best[0],
+        "probability": round(best[1], 3),
+        "top": [[code, round(prob, 3)] for code, prob in ranked[:3]],
+        "seconds": round(time.time() - started, 2),
+        "duration": round(len(audio) / 16000, 2),
+        "model": name,
+    }
 
 
 def transcribe(audio_path, language):
@@ -117,14 +186,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - http.server naming
         if urlparse(self.path).path == "/health":
-            return self.send_json(200, {"status": state["status"], "model": MODEL_NAME, "error": state["error"], "loaded_in": state["loaded_in"]})
+            return self.send_json(200, {"status": state["status"], "model": MODEL_NAME, "error": state["error"], "loaded_in": state["loaded_in"],
+                                        "lid_status": "ready" if lid_model()[0] else lid_state["status"], "lid_model": lid_model()[1] or LID_MODEL_NAME})
         return self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):  # noqa: N802 - http.server naming
         url = urlparse(self.path)
-        if url.path != "/transcribe":
+        if url.path not in ("/transcribe", "/detect"):
             return self.send_json(404, {"error": "Not found"})
-        if state["status"] != "ready":
+        detecting = url.path == "/detect"
+        if detecting and not lid_model()[0]:
+            return self.send_json(503, {"error": f"Language-ID model is {lid_state['status']}", "status": lid_state["status"]})
+        if not detecting and state["status"] != "ready":
             return self.send_json(503, {"error": f"Speech model is {state['status']}", "status": state["status"]})
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0:
@@ -132,16 +205,22 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_AUDIO_BYTES:
             return self.send_json(413, {"error": "Recording is too long"})
         audio = self.rfile.read(length)
-        language = (parse_qs(url.query).get("language") or [""])[0].lower()
+        query = parse_qs(url.query)
+        language = (query.get("language") or [""])[0].lower()
+        candidates = {c for c in (query.get("candidates") or [""])[0].lower().split(",") if c in SUPPORTED_LANGUAGES}
         # PyAV (bundled with faster-whisper) detects the container from the bytes, not the name.
         with tempfile.NamedTemporaryFile(suffix=".audio") as handle:
             handle.write(audio)
             handle.flush()
             try:
+                if detecting:
+                    result = detect(handle.name, candidates)
+                    print(f"[detect] {result['duration']} s audio -> {result['top']} in {result['seconds']} s", flush=True)
+                    return self.send_json(200, result)
                 result = transcribe(handle.name, language)
             except Exception as error:  # noqa: BLE001 - e.g. undecodable audio
-                print(f"Transcription failed: {error}", flush=True)
-                return self.send_json(422, {"error": "Could not decode or transcribe the recording"})
+                print(f"{'Language detection' if detecting else 'Transcription'} failed: {error}", flush=True)
+                return self.send_json(422, {"error": "Could not decode or process the recording"})
         print(f"[{result['language']}] {result['duration']} s audio in {result['seconds']} s: {result['text'][:80]}", flush=True)
         return self.send_json(200, result)
 
@@ -151,5 +230,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=load_model, daemon=True).start()
-    print(f"Speech service on :{PORT} (model '{MODEL_NAME}', {DEVICE}/{COMPUTE_TYPE}); loading model…", flush=True)
+    threading.Thread(target=load_lid_model, daemon=True).start()
+    print(f"Speech service on :{PORT} (transcribe '{MODEL_NAME}', language-ID '{LID_MODEL_NAME}', {DEVICE}/{COMPUTE_TYPE}); loading…", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
