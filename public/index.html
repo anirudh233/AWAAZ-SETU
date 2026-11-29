@@ -38,7 +38,8 @@ let live={version:-1,bootId:null};
 async function refresh(){try{const data=await api('/api/tickets');if(data.bootId===live.bootId&&data.version<=live.version)return;live={version:data.version,bootId:data.bootId};state.tickets=data.tickets;state.calls=data.calls;render()}catch(e){toast(e.message)}}
 // The server pushes an event whenever data changes; a slow poll stays on as a safety net.
 function connectLive(){if(!window.EventSource){$('liveStatus').textContent='AUTO-REFRESH';return}const es=new EventSource('/api/events');es.addEventListener('update',()=>refresh());es.onopen=()=>{$('liveStatus').textContent='LIVE';$('liveDot').style.background='';refresh()};es.onerror=()=>{$('liveStatus').textContent='RECONNECTING…';$('liveDot').style.background='var(--amber)'}}
-async function refreshModelStatus(){try{const data=await api('/api/health');$('modelStatus').textContent=`Local model: ${data.model}`}catch{$('modelStatus').textContent='Local model status unavailable'}}
+let speechReady=false;
+async function refreshModelStatus(){try{const data=await api('/api/health');speechReady=!!data.speechReady;$('modelStatus').textContent=`AI: ${data.model} · Speech: ${data.speech}`}catch{speechReady=false;$('modelStatus').textContent='Local model status unavailable'}}
 function render(){
  const open=state.tickets.filter(t=>!['Closed','Resolved'].includes(t.status));
  $('statTickets').textContent=open.length;$('statResidents').textContent=state.tickets.reduce((n,t)=>n+t.reporters.length,0);$('statUrgent').textContent=state.tickets.filter(t=>['High','Critical'].includes(t.priority)&&!['Closed','Resolved'].includes(t.status)).length;$('statClosed').textContent=state.tickets.filter(t=>['Closed','Resolved'].includes(t.status)).length;
@@ -63,7 +64,31 @@ $('closeModal').onclick=()=>$('modal').classList.remove('open');$('modal').oncli
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;let recognition,listening=false;const micLabel=$('micBtn').innerHTML;
 const speechErrors={'no-speech':'I did not hear anything. Tap Speak and try again.','not-allowed':'Microphone access is blocked. Allow it in the browser, or type your report.','service-not-allowed':'Microphone access is blocked. Allow it in the browser, or type your report.','audio-capture':'No microphone was found. You can type your report instead.','network':'Speech input needs an internet connection. You can type your report instead.'};
 if(SpeechRecognition){recognition=new SpeechRecognition();recognition.lang='hi-IN';recognition.continuous=false;recognition.interimResults=true;recognition.onstart=()=>{listening=true;$('micBtn').classList.add('listening');$('micBtn').textContent='● Listening… tap to stop'};recognition.onend=()=>{listening=false;$('micBtn').classList.remove('listening');$('micBtn').innerHTML=micLabel};recognition.onresult=e=>{let final='';for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)final+=e.results[i][0].transcript;if(final)$('description').value+=($('description').value?' ':'')+final};recognition.onerror=e=>{if(e.error!=='aborted')toast(speechErrors[e.error]||'Speech input unavailable. You can type your report instead.')}}
-$('micBtn').onclick=()=>{if(!recognition){toast('Speech input works in Chrome or Edge. Please type your report.');return}if(listening){recognition.stop();return}recognition.lang=({hi:'hi-IN',en:'en-IN',ta:'ta-IN',bn:'bn-IN',mr:'mr-IN'})[$('language').value]||'hi-IN';window.speechSynthesis?.cancel();try{recognition.start()}catch{toast('The microphone is busy. Please try again.')}};
-$('resetVoiceBtn').onclick=()=>{if(recognition&&listening)recognition.abort();$('description').value='';toast('Voice input cleared. Choose a language and tap Speak again.')};
+// Open-source speech recognition: record in the browser (any modern browser, no cloud service),
+// stop automatically after a pause, and send the clip to the local Whisper service.
+let rec=null,transcribing=false,voiceEpoch=0;
+function setMic(mode){const b=$('micBtn');b.classList.toggle('listening',mode==='listening');b.disabled=mode==='transcribing';b.innerHTML=mode==='listening'?'● Listening… tap to stop':mode==='transcribing'?'Transcribing…':micLabel}
+function stopRecording(){if(rec&&rec.recorder.state!=='inactive')rec.recorder.stop()}
+async function startRecording(){
+ let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{noiseSuppression:true,echoCancellation:true,autoGainControl:true,channelCount:1}})}catch(e){toast(e.name==='NotAllowedError'?speechErrors['not-allowed']:speechErrors['audio-capture']);return}
+ window.speechSynthesis?.cancel();const chunks=[];const recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+ // Pause detection: the quietest level in the first 0.4 s is the background noise floor; speech is
+ // anything clearly louder. Stop 1.8 s after the last speech, after 30 s, or if nothing is said in 8 s.
+ const ctx=new (window.AudioContext||window.webkitAudioContext)();const analyser=ctx.createAnalyser();analyser.fftSize=2048;ctx.createMediaStreamSource(stream).connect(analyser);
+ const buf=new Float32Array(analyser.fftSize),t0=Date.now();let floor=Infinity,heard=false,lastLoud=t0;
+ const timer=setInterval(()=>{analyser.getFloatTimeDomainData(buf);let sum=0;for(const v of buf)sum+=v*v;const rms=Math.sqrt(sum/buf.length),now=Date.now();
+  if(now-t0<400){floor=Math.min(floor,rms);return}const threshold=Math.max(0.012,Math.min(floor*2.5,0.05));
+  if(rms>threshold){heard=true;lastLoud=now}if((heard&&now-lastLoud>1800)||now-t0>30000||(!heard&&now-t0>8000))stopRecording()},100);
+ recorder.onstop=async()=>{const cancelled=rec?.cancelled;clearInterval(timer);stream.getTracks().forEach(t=>t.stop());ctx.close();rec=null;if(cancelled){setMic('idle');return}
+  const blob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});if(!heard||blob.size<1000){setMic('idle');toast(speechErrors['no-speech']);return}await transcribeClip(blob)};
+ rec={recorder};recorder.start(250);setMic('listening')}
+async function transcribeClip(blob){const epoch=voiceEpoch;transcribing=true;setMic('transcribing');try{const res=await fetch('/api/transcribe?language='+encodeURIComponent($('language').value),{method:'POST',headers:{'Content-Type':blob.type||'audio/webm'},body:blob});const data=await res.json();if(!res.ok)throw new Error(data.error||'Could not transcribe the recording.');if(epoch!==voiceEpoch)return;const text=(data.text||'').trim();if(!text){toast(speechErrors['no-speech']);return}$('description').value+=($('description').value?' ':'')+text;toast('Got it. Please check the text, then submit.')}catch(e){toast(e.message)}finally{if(epoch===voiceEpoch){transcribing=false;setMic('idle')}}}
+$('micBtn').onclick=()=>{if(transcribing)return;if(rec){stopRecording();return}
+ if(speechReady&&navigator.mediaDevices?.getUserMedia&&window.MediaRecorder){startRecording();return}
+ // Fallback while the local model is still downloading: the browser's own speech recognition.
+ if(!recognition){toast('Speech input is starting up. Please type your report, or try again in a minute.');return}if(listening){recognition.stop();return}recognition.lang=({hi:'hi-IN',en:'en-IN',ta:'ta-IN',bn:'bn-IN',mr:'mr-IN'})[$('language').value]||'hi-IN';window.speechSynthesis?.cancel();try{recognition.start()}catch{toast('The microphone is busy. Please try again.')}};
+// Clear & retry: cancel any recording or transcription in progress (Whisper or browser speech),
+// so a late result can't refill the box, and clear the report text.
+$('resetVoiceBtn').onclick=()=>{voiceEpoch++;if(rec){rec.cancelled=true;stopRecording()}if(recognition&&listening)recognition.abort();transcribing=false;setMic('idle');$('description').value='';toast('Voice input cleared. Choose a language and tap Speak again.')};
 refresh();refreshModelStatus();connectLive();setInterval(refresh,10000);setInterval(refreshModelStatus,8000);
 </script><script src="/voice.js"></script></body></html>

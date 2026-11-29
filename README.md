@@ -14,15 +14,15 @@ cd AWAAZ-SETU
 docker compose up --build
 ```
 
-Open **<http://localhost:3000>** in **Google Chrome** or **Edge**. Those browsers support speech input. Other browsers can still type.
+Open **<http://localhost:3000>** in any modern browser and allow microphone access.
 
-- **No `.env` file and no API keys are needed.** Everything runs on your machine: a local AI model (Qwen3 4B through [Ollama](https://ollama.com)) plus built-in multilingual rules.
-- **First start downloads the model.** Docker pulls the Ollama image and the Qwen3 4B weights (about 2.5 GB). The app opens straight away; until the model is ready, reports are screened with the built-in keyword rules. The status pill (top right) shows which one is active. Allow about 4 GB of free RAM for the model.
+- **No `.env` file and no API keys are needed.** Everything runs on your machine with open-source models: **Whisper large-v3-turbo** turns speech into text, and **Qwen3 4B** (through [Ollama](https://ollama.com)) screens reports, alongside built-in multilingual rules. No audio or text is sent to a cloud service.
+- **First start downloads the models**: Whisper large-v3-turbo (about 1.6 GB) and Qwen3 4B (about 2.5 GB). The app opens straight away. Until the models are ready, the mic uses the browser's own speech recognition (Chrome/Edge), and reports are screened by the keyword rules. The status pill (top right) shows what is active. Allow about 6 GB of free RAM for both models.
 - **No npm packages.** The server uses only Node.js built-in modules, so there is nothing to install.
 - Data is saved in a Docker volume. **Reset demo ↻** (top right) restores the seeded tickets.
-- To stop: `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the saved data and the downloaded model.
+- To stop: `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the saved data and the downloaded models.
 
-**Without Docker** (Node.js 20+): run `npm start`, then open <http://localhost:3000>. This uses the keyword rules only, unless you set `OLLAMA_URL` to a running Ollama server.
+**Without Docker** (Node.js 20+): run `npm start`, then open <http://localhost:3000>. This uses the browser's speech recognition and the keyword rules, unless you set `STT_URL` and `OLLAMA_URL` to running services.
 
 ---
 
@@ -33,7 +33,7 @@ The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole
 **As a citizen** (the **◉ Citizen call** tab):
 
 1. Choose your language: हिन्दी, English, தமிழ், বাংলা or मराठी.
-2. Tap **🎙 Speak** and say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"*. You can also type the sentence, or use Hinglish such as *"Hanuman mandir ke saamne bada gaddha hai"*.
+2. Tap **🎙 Speak** and say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"*. Recording stops by itself when you pause. The button shows **Transcribing…** for about 10 seconds on a laptop CPU, then your words appear in the report. You can also type the sentence, or use Hinglish such as *"Hanuman mandir ke saamne bada gaddha hai"*.
 3. Tap **Review and submit report →**. The button shows **Checking your report…** for a few seconds while the local model screens it. Then the app:
    - detects a **pothole** at **Hanuman Mandir** and notices the **injury** ("gir gaya")
    - **adds your report to the existing ticket AS-1001**, so 50 residents have now reported it
@@ -72,7 +72,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 
 | Capability | How it works today |
 |---|---|
-| 🎙 **Speak your complaint** | The browser's Web Speech API transcribes Hindi, English, Tamil, Bengali or Marathi into the report |
+| 🎙 **Speak your complaint** | The browser records with noise suppression and stops when you pause. The open-source **Whisper large-v3-turbo** model, running locally, transcribes Hindi, Hinglish, English, Tamil, Bengali or Marathi into the report. No audio leaves the machine. Until the model is ready, the browser's own speech recognition is used |
 | 🛡 **Screen out non-complaints** | A local AI model (Qwen3 4B on Ollama) checks whether the text describes a real civic problem, so greetings, tests and gibberish don't become tickets. If the model isn't available, the keyword rules decide |
 | 🧠 **Understand it** | A multilingual rule engine sorts the complaint into one of 8 categories (pothole, water, garbage, streetlight, power, drain, ration/pension, other). Its keywords cover English, Hinglish, Hindi and Marathi in Devanagari, Tamil and Bengali. Real complaints that no keyword covers go to the Municipal Helpdesk for a person to sort |
 | 📍 **Find the place from landmarks** | Matches spoken landmarks as whole words in Latin, Devanagari, Tamil or Bengali script, and tolerates spelling and transcription errors (*"hanumn mandr"*) |
@@ -93,7 +93,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 ```mermaid
 flowchart LR
     subgraph Browser["Browser: public/index.html + voice.js"]
-        MIC["🎙 Web Speech API<br/>hi / en / ta / bn / mr"]
+        MIC["🎙 Recorder<br/>noise suppression · stops on pause"]
         FORM["Citizen report<br/>text · landmark · injury"]
         TTS["🔊 speechSynthesis<br/>confirmation in user's language"]
         DASH["Officer desk<br/>live updates (SSE)"]
@@ -110,9 +110,12 @@ flowchart LR
     end
 
     LLM["Ollama container<br/>Qwen3 4B"]
+    STT["stt container<br/>Whisper large-v3-turbo"]
     DB[("data/db.json<br/>(Docker volume)")]
 
-    MIC --> FORM --> API
+    MIC -- audio --> API
+    API -- "/api/transcribe" --> STT
+    API -- text --> FORM --> API
     API --> SCR
     SCR <--> LLM
     SCR --> CLS & LMK & URG --> GRP --> WF --> DB
@@ -122,7 +125,7 @@ flowchart LR
 
 **How a report is processed:**
 
-1. The resident speaks. Chrome transcribes in the chosen language and the text fills the report.
+1. The resident speaks. The browser records with noise suppression and echo cancellation. It measures the background noise level in the first 0.4 seconds and stops 1.8 seconds after the speech ends. The clip goes to `POST /api/transcribe`, and the server passes it to the local Whisper service. Whisper transcribes in the chosen language, using voice-activity detection to skip noise and a short prompt of local landmark and civic words. The text fills the report for the resident to check.
 2. `POST /api/tickets`, and the server:
    - normalises the text (`NFKC`, lowercase) and splits it into words in any script
    - scores it against each category's keyword list and picks the best match
@@ -138,7 +141,8 @@ flowchart LR
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | Health check and model status (ready, downloading, or keyword fallback) |
+| `GET` | `/api/health` | Health check, screening-model status and speech-model status (`speechReady`) |
+| `POST` | `/api/transcribe?language=hi` | Speech to text. Body: the raw recording (webm, ogg, mp4 or wav, up to 15 MB). Returns `{text, language, seconds, model}`, or `503` while the speech model is loading |
 | `GET` | `/api/tickets` | All tickets, call log and landmarks |
 | `POST` | `/api/tickets` | File a report. Body: `{description, landmark?, name?, language?, injury?}`. Returns `{ticket, duplicate, emergency, screenedBy}`, or `422` if it isn't a civic complaint |
 | `POST` | `/api/tickets/:id/status` | Officer update. Body: `{status, note?}` with status `New`, `Assigned`, `In progress`, `Resolved`, `Closed`, `Reopened` or `Escalated` |
@@ -156,8 +160,11 @@ flowchart LR
 ├── public/
 │   ├── index.html       # Citizen screen + officer desk (single page)
 │   └── voice.js         # Spoken confirmations in 5 languages
+├── stt/
+│   ├── server.py        # Speech-to-text service: Whisper via faster-whisper, stdlib HTTP server
+│   └── Dockerfile       # python:3.11-slim + faster-whisper, model kept in a volume
 ├── Dockerfile           # node:20-slim, runs as the non-root node user
-├── docker-compose.yml   # App on port 3000 + Ollama + one-time Qwen3 4B download
+├── docker-compose.yml   # App on port 3000 + speech service + Ollama + one-time model downloads
 ├── .env.example         # Optional settings (the app runs without a .env)
 └── package.json         # npm start → node server.js
 ```
@@ -170,6 +177,9 @@ flowchart LR
 | `OLLAMA_URL` | set by Docker Compose to `http://ollama:11434` | Ollama server. Leave empty to use only the keyword rules |
 | `OLLAMA_MODEL` | `qwen3:4b` | Model used for screening |
 | `OLLAMA_TIMEOUT_MS` | `25000` | How long to wait for the model before falling back to the keyword rules |
+| `STT_URL` | set by Docker Compose to `http://stt:8000` | Speech-to-text service. Leave empty to use only the browser's speech recognition |
+| `WHISPER_MODEL` | `large-v3-turbo` | Whisper model. `small` is about 3× faster and needs ~0.5 GB instead of ~1.2 GB, but makes many more mistakes (see below) |
+| `STT_TIMEOUT_MS` | `90000` | How long the app waits for a transcription |
 
 The prototype needs no API keys. `.env.example` also lists a placeholder for a cloud AI key, for the roadmap below. The current code does not read it.
 
@@ -179,13 +189,25 @@ The prototype needs no API keys. `.env.example` also lists a placeholder for a c
 
 | Dependency | Used for | Cost | If it becomes unavailable |
 |---|---|---|---|
-| Browser Web Speech API (Chrome/Edge) | Speech to text | Free, no key | Residents can type. The roadmap adds Sarvam or Bhashini speech-to-text on the server, with this as a fallback |
+| Whisper large-v3-turbo (open-weight, MIT licence) via faster-whisper | Speech to text | Free, runs on your own hardware; no per-request cost | The browser's own speech recognition takes over (Chrome/Edge), and residents can always type |
 | Browser `speechSynthesis` | Spoken confirmations | Free, on the device | The confirmation still shows on screen |
 | Ollama + Qwen3 4B (local, open-weight) | Screening out non-complaints | Free, runs on your own hardware; no per-request cost | The keyword rules screen reports instead. The app keeps working, but more borderline text may get through or be rejected |
 | Local rule engine | Category, landmark, urgency | Free, offline | No outside AI service is involved |
 | Google Fonts | Typography | Free | Falls back to system fonts |
 
-No paid API is involved, so the service costs almost nothing per complaint. The AI model runs locally and sits **on top of** the rule engine rather than replacing it, so the service keeps working if the model is slow, missing or swapped out. Cloud models can be added the same way later.
+No paid API is involved, so the service costs almost nothing per complaint. Both AI models run locally, and each has a fallback: browser speech recognition for Whisper, and the rule engine for the screening model. So the service keeps working if a model is slow, missing or swapped out. Cloud models can be added the same way later.
+
+### How we chose the speech model
+
+We recorded the same 8 complaints (Hindi, Hinglish, Tamil, Marathi and Bengali) with open-source Piper voices, made a clean copy and a copy with street-like noise at about 9 dB SNR, and ran all 16 clips through each Whisper model on 4 CPU cores. "Right category / place" means the app's own keyword engine filed the transcript correctly.
+
+| Whisper model | Character errors | Right category | Right place | Time per clip | RAM |
+|---|---|---|---|---|---|
+| small | 40% | 8/16 | 10/16 | 2.9 s | 0.5 GB |
+| medium | 19% | 13/16 | 14/16 | 7.4–8.5 s | 1.2–1.9 GB |
+| **large-v3-turbo** (default) | **9%** | **14/16** | **14/16** | 8.6 s | 1.0–1.2 GB |
+
+All three rows use the current keyword engine. The two misses for large-v3-turbo are both the Bengali clip. Whisper also spells some Hindi words several ways (गड्ढा, गढ़ा, गड़ा, गर्धा), so the keyword engine folds these spelling variants together before matching.
 
 ---
 
@@ -196,22 +218,19 @@ No paid API is involved, so the service costs almost nothing per complaint. The 
 - Officer updates, phone calls and resident verification are **simulated** in the officer desk and call log. No real calls are placed.
 - The map is an illustration. Landmark coordinates are stored but not yet drawn on a real map.
 - Keyword coverage is strongest for Hindi and English; Tamil, Bengali and Marathi cover the common words for each issue type.
-- On a CPU, the local model takes about 5 seconds per report (longer for the first one, while the model loads). A GPU makes it faster.
+- On a CPU, the local models take about 9 seconds to transcribe a recording and about 5 seconds to screen a report (longer the first time, while each model loads). A GPU makes both much faster.
+- Speech recognition uses the language picked on screen. If someone speaks Tamil with Hindi selected, Whisper writes the Tamil in Devanagari. Bengali recognition is the weakest of the five languages.
+- Our accuracy figures come from synthetic voices; real residents in real streets will be harder.
 - The small model only decides whether text is a complaint. Categories come from the keyword rules, because the model often mislabelled them.
 
 ## Roadmap (finale)
 
 1. **A fully voice-led conversation.** The agent asks for missing details, reads back a summary, and takes a spoken "haan" or "nahi" for every step, including verification and appeal consent.
-2. **Better speech and understanding.** Sarvam or Bhashini speech-to-text for noisy, code-mixed speech and dialects such as Bhojpuri, plus a stronger model for context ("light nahi aa rahi": the power supply or a streetlight?) and follow-up questions, with today's rule engine kept as the fallback.
+2. **Better speech and understanding.** Whisper fine-tuned on Indian languages and dialects such as Bhojpuri (e.g. AI4Bharat's models), tested on recordings of real residents, plus a stronger model for context ("light nahi aa rahi": the power supply or a streetlight?) and follow-up questions, with today's rule engine kept as the fallback.
 3. **Real channels.** A missed-call number and WhatsApp voice notes, outbound voice calls for updates and verification, and automatic appeals when a deadline passes.
 4. **Officer tools.** A live map with clusters, audio evidence on each ticket, and deadline countdowns.
 5. **Pilot.** One partner town of about 1 lakh residents, targeting 1,000 voice complaints in 3 months. We'll measure first-time users, unaided completion in noisy settings, dialect accuracy, false closures caught, time to a confirmed repair, and the share of residents who say the issue was actually fixed (target: above the national ~6 in 10).
 
-## Launch plan
-
-- **Months 0–3:** partner with one municipality whose ward officers use the officer desk. Reach residents through ward councillors, ASHA and anganwadi workers, self-help groups, kirana-shop posters and Common Service Centres.
-- **Months 3–9:** add the missed-call and WhatsApp channels, and expand to nearby towns through municipal bodies.
-- **After that:** CPGRAMS and state-portal mode in non-partner areas, with CSC operators submitting the combined complaints.
 
 ## Team
 
