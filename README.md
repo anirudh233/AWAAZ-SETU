@@ -4,7 +4,7 @@
 
 ![Awaaz Setu: on the right, a resident's Hindi report about garbage at Assi Ghat is added to an existing ticket and pinned on the map; on the left, the ward officer desk lists complaints by priority with a live OpenStreetMap complaint map](docs/awaaz-setu.png)
 
-<sub>Real screenshots of the prototype running locally (Whisper large-v3-turbo + Qwen3 4B), with demo data.</sub>
+<sub>Screenshot of an earlier build with demo data. The citizen side is now a spoken conversation with the Awaaz Setu agent (see below).</sub>
 
 Today people report potholes, garbage, broken streetlights and water problems by typing into grievance portals such as CPGRAMS. Awaaz Setu lets them say it instead. It works out what the problem is and where, groups it with reports from neighbours, sends it to the right department with a deadline, and keeps following up.
 
@@ -18,15 +18,15 @@ cd AWAAZ-SETU
 docker compose up --build
 ```
 
-Open **<http://localhost:3000>** in any modern browser and allow microphone access.
+Open **<http://localhost:3000>** in **Chrome or Edge** and allow microphone access.
 
-- **No `.env` file and no API keys are needed.** Everything runs on your machine with open-source models: **Whisper large-v3-turbo** turns speech into text, and **Qwen3 4B** (through [Ollama](https://ollama.com)) screens reports, alongside built-in multilingual rules. No audio or text is sent to a cloud service.
-- **First start downloads the models**: Whisper large-v3-turbo (about 1.6 GB) and Qwen3 4B (about 2.5 GB). The app opens straight away. Until the models are ready, the mic uses the browser's own speech recognition (Chrome/Edge), and reports are screened by the keyword rules. The status pill (top right) shows what is active. Allow about 6 GB of free RAM for both models.
+- **Starts in seconds, with nothing to download, no `.env` file and no API keys.** The voice agent runs on built-in multilingual rules, the browser's own speech recognition (Chrome/Edge) and the device's voices. No audio or text is sent to a cloud AI service.
+- **Optional local AI models** (open source, run on your machine): `docker compose --profile ai up --build` also starts **Whisper large-v3-turbo** (speech to text with automatic language detection, ~1.2 GB RAM) and **Qwen3 1.7B** via [Ollama](https://ollama.com) (a small model the agent asks only when the rules can't tell what a complaint is about, ~1.5 GB RAM). The first start downloads about 3 GB. Give Docker at least 4 GB of memory (Docker Desktop → Settings → Resources). Each service has a memory cap, so a model can't take down the Docker engine. Use `WHISPER_MODEL=small` on low-memory machines.
 - **No npm packages.** The server uses only Node.js built-in modules, so there is nothing to install.
 - Data is saved in a Docker volume. **Reset demo ↻** (top right) restores the seeded tickets.
-- To stop: `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the saved data and the downloaded models.
+- To stop: `Ctrl+C`, then `docker compose down` (add `--profile ai` if you started the models). Add `-v` to also delete the saved data and the downloaded models.
 
-**Without Docker** (Node.js 20+): run `npm start`, then open <http://localhost:3000>. This uses the browser's speech recognition and the keyword rules, unless you set `STT_URL` and `OLLAMA_URL` to running services.
+**Without Docker** (Node.js 20+): run `npm start`, then open <http://localhost:3000>.
 
 ---
 
@@ -38,24 +38,23 @@ The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole
 
 **As a citizen** (the **◉ Citizen call** tab):
 
-1. Leave language on **Auto detect** (recommended), or choose हिन्दी, English, தமிழ், বাংলা or मराठी to force that language.
-2. Tap **🎙 Speak** and say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"*. Recording stops by itself when you pause. The button shows **Transcribing…** for about 10 seconds on a laptop CPU, then your words appear in the report. You can also type the sentence, or use Hinglish such as *"Hanuman mandir ke saamne bada gaddha hai"*.
-3. Tap **Review and submit report →**. The button shows **Checking your report…** for a few seconds while the local model screens it. Then the app:
-   - detects a **pothole** at **Hanuman Mandir** and notices the **injury** ("gir gaya")
-   - **adds your report to the existing ticket AS-1001**, so 50 residents have now reported it
-   - raises the priority to **Critical**, because there is an injury and more than 20 reports
-   - **reads the confirmation aloud in your language**: ticket number, place and number of reports
-4. Try an emergency, for example *"bijli ka taar gir gaya hai, aag lag sakti hai"* ("a power line has fallen, there could be a fire"). The app tells you to **call 112 now**.
-5. Try a new problem at another landmark, for example *"Naali band hai Godowlia crossing ke paas"* ("the drain is blocked near Godowlia crossing"). This creates a new ticket for the **Drainage** department with a 2-day deadline.
-6. Try something that isn't a complaint, such as *"namaste kaise ho"* ("hello, how are you") or random letters. The report is **rejected** with a hint about which problems you can report, so no junk ticket reaches the officers.
+1. Choose the language you will speak: हिन्दी / Hinglish (default), English, தமிழ், বাংলা or मराठी. The agent always answers in the language you actually speak, and you can switch mid-conversation.
+2. Tap the **🎙 mic**. The agent greets you aloud, then the mic opens by itself. Say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"* ("there's a big pothole in front of Hanuman Mandir; a child fell yesterday").
+3. The agent has everything it needs, so it **reads it back**: *"मैंने समझा: हनुमान मंदिर के पास सड़क का गड्ढा। किसी को चोट भी लगी है। क्या यह सही है?"* ("Here's what I understood: a pothole near Hanuman Mandir. Someone was hurt. Is that correct?"). Say **"haan"** ("yes") or tap the button. The report **joins ticket AS-1001**, now with 50 residents and **Critical** priority, and the agent says so aloud.
+4. Now give it less to go on: *"bhaiya road pe bahut bada gaddha hai"* ("brother, there's a really big pothole on the road"). The agent **asks where**, then **whether anyone was hurt**, then reads back. The bar above the chat shows what it has understood so far (problem, place, injury, language).
+5. Say **"nahi"** ("no") at the read-back. It asks what's wrong; say *"jagah galat hai, Assi Ghat ke paas hai"* ("the place is wrong, it's near Assi Ghat") and it corrects itself.
+6. Try other languages: *"லங்கா அருகே தெரு விளக்கு வேலை செய்யவில்லை"* (Tamil: "the streetlight near Lanka isn't working"), or in English, *"the drain is blocked"*. Replies come back in that language.
+7. Try an emergency: *"bijli ka taar gir gaya hai, aag lag sakti hai"* ("a power line has fallen, there could be a fire"). The agent tells you to **call 112 now** and files the ticket as **Critical**.
+8. Stay silent: the agent asks *"क्या आप लाइन पर हैं?"* ("are you still there?"), and ends the call after a second silence. Say nonsense three times: it switches to numbered options ("say 1 for road, 2 for water…"), then hands you to a person and files a **Needs review** ticket.
+9. Tap the mic while the agent is talking to interrupt it. You can also type replies or tap the answer buttons at any step.
 
 **As an officer** (the **▦ Officer desk** tab, which updates live the moment any report or status changes, in every open window):
 
-7. See open tickets, total residents, high-priority count and resolved count. Show **Active** complaints (closed ones hidden) or **All**, and sort by priority, number of residents, or latest report.
-8. Click **AS-1001**, either in the list or as its circle on the **Complaint map** (OpenStreetMap; circle size = residents affected, colour = priority). It shows the officer, the deadline, a summary and the history.
-9. Click **Resolved**. A **Citizen says "not fixed"** button appears, because a resident can only dispute a repair that has been claimed. Click it: the ticket is **Reopened**, and the call log records a follow-up call to the resident.
-10. Click **Generate appeal**. The ticket is **escalated to a senior officer**, and the appeal letter opens with the ticket's facts and full timeline, ready to copy.
-11. Click **CPGRAMS draft**. You get a combined complaint, ready to copy, for a Common Service Centre operator to submit on the national portal. The operator handles the OTP and CAPTCHA.
+10. See open tickets, total residents, high-priority count and resolved count. Show **Active** complaints (closed ones hidden) or **All**, and sort by priority, number of residents, or latest report.
+11. Click **AS-1001**, either in the list or as its circle on the **Complaint map** (OpenStreetMap; circle size = residents affected, colour = priority). It shows the officer, the deadline, a summary and the history.
+12. Click **Resolved**. A **Citizen says "not fixed"** button appears, because a resident can only dispute a repair that has been claimed. Click it: the ticket is **Reopened**, and the call log records a follow-up call to the resident.
+13. Click **Generate appeal**. The ticket is **escalated to a senior officer**, and the appeal letter opens with the ticket's facts and full timeline, ready to copy.
+14. Click **CPGRAMS draft**. You get a combined complaint, ready to copy, for a Common Service Centre operator to submit on the national portal. The operator handles the OTP and CAPTCHA.
 
 ---
 
@@ -78,8 +77,8 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 
 | Capability | How it works today |
 |---|---|
-| 🎙 **Speak your complaint** | The browser records with noise suppression and stops when you pause. The open-source **Whisper large-v3-turbo** model, running locally, detects the spoken language and transcribes Hindi, Hinglish, English, Tamil, Bengali or Marathi into the report. The detected language is shown before submission. No audio leaves the machine. Until the model is ready, choose a language for the browser speech fallback or type your report |
-| 🛡 **Screen out non-complaints** | A local AI model (Qwen3 4B on Ollama) checks whether the text describes a real civic problem, so greetings, tests and gibberish don't become tickets. If the model isn't available, the keyword rules decide |
+| 💬 **Talk it through** | A voice agent holds a conversation in Hindi, Hinglish, English, Tamil, Bengali or Marathi. It asks only for what is missing (the problem, the place, whether anyone was hurt), reads the complaint back and waits for a spoken yes or no before filing. Unclear audio, silence, corrections and repeated misunderstandings each have a defined response, ending with a hand-off to staff if needed. Every reply comes from a script file in all five languages, so answers are instant and always in the citizen's language |
+| 🎙 **Hands-free voice** | The agent speaks, then the mic opens by itself; tap to interrupt. Speech to text uses the browser's recogniser (Chrome/Edge) for fast turns, or the optional local **Whisper large-v3-turbo** for automatic language detection. Answer buttons and typing work at every step |
 | 🧠 **Understand it** | A multilingual rule engine sorts the complaint into one of 8 categories (pothole, water, garbage, streetlight, power, drain, ration/pension, other). Its keywords cover English, Hinglish, Hindi and Marathi in Devanagari, Tamil and Bengali. Real complaints that no keyword covers go to the Municipal Helpdesk for a person to sort |
 | 📍 **Find the place from landmarks** | Matches spoken landmarks as whole words in Latin, Devanagari, Tamil or Bengali script, and tolerates spelling and transcription errors (*"hanumn mandr"*) |
 | 🚨 **Detect emergencies and injuries** | Phrases such as *aag*, *live wire*, *तार गिर* or *accident* trigger a "call 112" warning. Phrases such as *chot lagi*, *gir gaya*, *घायल* or *injured* mark an injury. Whole-word matching keeps everyday words such as *aage* ("ahead") and *chota* ("small") from setting them off |
@@ -87,7 +86,8 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | ⚖️ **Prioritise** | **Critical:** an emergency, or an injury with 20+ residents. **High:** an injury, or 10+ residents. **Normal:** everything else |
 | 🏢 **Route with a deadline** | Each category maps to a department, an officer and a service deadline (for example pothole → Public Works, 2 days; water → Water Works, 1 day) |
 | 🗺 **Show it on a map** | Real OpenStreetMap maps (Leaflet). After a report, the citizen's map zooms to the location. The officer's map shows every complaint, sized by residents affected and coloured by priority; click a circle to open the ticket. Landmark coordinates come from OpenStreetMap |
-| 🔊 **Speak back** | The confirmation is read aloud in the resident's language using the device's built-in voice (`speechSynthesis`) |
+| 🔊 **Speak back** | Every agent reply is spoken in the resident's language with the device's built-in voices (`speechSynthesis`), one sentence at a time so long replies aren't cut off. If the device has no voice for a language, the reply is shown as text |
+| 🤖 **Small local LLM (optional)** | When the rules find no category, the agent asks **Qwen3 1.7B** on Ollama. The read-back step lets the citizen catch a wrong guess |
 | 🔁 **Verify the fix** | Once an officer marks a ticket resolved, a resident's "not fixed" reopens it and the event goes into its history |
 | 📜 **Escalate** | Generates an appeal letter to a senior officer, with the ticket's facts and timeline as evidence |
 | 🏛 **CPGRAMS mode** | For cities that aren't partners, drafts one combined complaint for a Common Service Centre operator to submit |
@@ -99,15 +99,16 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 
 ```mermaid
 flowchart LR
-    subgraph Browser["Browser: public/index.html + voice.js"]
-        MIC["🎙 Recorder<br/>noise suppression · stops on pause"]
-        FORM["Citizen report<br/>text · landmark · injury"]
-        TTS["🔊 speechSynthesis<br/>confirmation in user's language"]
+    subgraph Browser["Browser: index.html + chat.js + voice.js"]
+        MIC["🎙 Browser speech recognition<br/>or recorder for Whisper"]
+        FORM["Chat with the agent<br/>bubbles · answer buttons · typing"]
+        TTS["🔊 speechSynthesis<br/>every reply in user's language"]
         DASH["Officer desk<br/>live updates (SSE)"]
     end
 
     subgraph Server["server.js (Node.js, no dependencies)"]
         API["REST API"]
+        AGT["Voice agent (agent.js)<br/>language · missing details<br/>read-back · retries · hand-off"]
         SCR["Complaint screening<br/>local model, keyword fallback"]
         CLS["Category classifier<br/>multilingual keywords"]
         LMK["Landmark resolver<br/>whole-word + fuzzy match"]
@@ -116,19 +117,30 @@ flowchart LR
         WF["Workflow<br/>status · history · calls<br/>appeal · CPGRAMS draft"]
     end
 
-    LLM["Ollama container<br/>Qwen3 4B"]
-    STT["stt container<br/>Whisper large-v3-turbo"]
+    LLM["Ollama container (optional)<br/>Qwen3 1.7B"]
+    STT["stt container (optional)<br/>Whisper large-v3-turbo"]
     DB[("data/db.json<br/>(Docker volume)")]
 
     MIC -- audio --> API
     API -- "/api/transcribe" --> STT
-    API -- text --> FORM --> API
+    FORM -- "/api/chat" --> AGT
+    AGT <--> LLM
+    AGT --> CLS
+    AGT -- reply --> TTS
     API --> SCR
     SCR <--> LLM
     SCR --> CLS & LMK & URG --> GRP --> WF --> DB
     API -- ticket --> TTS
     DASH <--> API
 ```
+
+**How a conversation works (`POST /api/chat`, one call per turn):**
+
+1. The agent works out the language of each utterance from its script (Tamil, Bengali, Devanagari) and its words (Marathi vs Hindi, Hinglish vs English). One-word answers such as "haan" keep the current language.
+2. It extracts what it can: category (multilingual keywords, then the optional small LLM), landmark (whole-word and fuzzy match), injury and emergency phrases. Whatever the citizen mentions is kept, whichever question was asked.
+3. It asks for the first missing detail: category → place → injury (for potholes, drains and garbage). Then it reads the complaint back. "Yes" files the ticket; "no" asks what is wrong; a reply with the right details ("nahi, Assi Ghat ke paas") corrects it directly.
+4. If a question fails, it re-asks, then offers numbered options, then hands off to staff with a **Needs review** ticket. A place it can't find after two tries is filed as "Location needs review" rather than blocking the citizen. Two silences end the call with a call-back logged.
+5. The ticket gets an English summary for the officer and keeps the citizen's own words. The call is recorded in the call log.
 
 **How a report is processed:**
 
@@ -149,6 +161,7 @@ flowchart LR
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Health check, screening-model status and speech-model status (`speechReady`) |
+| `POST` | `/api/chat` | One turn of the voice conversation. Body: `{sessionId?, event: "start" \| "message" \| "silence", text?, language?, speechLanguage?, confidence?}`. Returns `{sessionId, reply, language, step, options, slots, done, ticket?, duplicate?, endReason?}` |
 | `POST` | `/api/transcribe?language=auto` | Speech to text with automatic language detection. Set `language=hi` (or another supported code) to force a language. Body: raw recording (webm, ogg, mp4 or wav, up to 15 MB). Returns `{text, language, seconds, model}`, or `503` while the speech model is loading |
 | `GET` | `/api/tickets` | All tickets, call log and landmarks |
 | `POST` | `/api/tickets` | File a report. Body: `{description, landmark?, name?, language?, injury?}`. Returns `{ticket, duplicate, emergency, screenedBy}`, or `422` if it isn't a civic complaint |
@@ -164,15 +177,18 @@ flowchart LR
 ```
 .
 ├── server.js            # HTTP server, model screening, rule engine, grouping, workflow, JSON storage
+├── agent.js             # Voice agent: language detection, slot filling, read-back, retries, hand-off
+├── agent-lines.js       # Every line the agent says, in Hindi, English, Tamil, Bengali and Marathi
 ├── public/
 │   ├── index.html       # Citizen screen + officer desk (single page)
-│   ├── voice.js         # Spoken confirmations in 5 languages
+│   ├── chat.js          # Voice chat: hands-free listen/speak loop, barge-in, answer buttons
+│   ├── voice.js         # Text to speech with the device's voices, interruptible
 │   └── vendor/leaflet/  # Leaflet 1.9.4 map library (BSD licence), bundled so no CDN is needed
 ├── stt/
 │   ├── server.py        # Speech-to-text service: Whisper via faster-whisper, stdlib HTTP server
 │   └── Dockerfile       # python:3.11-slim + faster-whisper, model kept in a volume
 ├── Dockerfile           # node:20-slim, runs as the non-root node user
-├── docker-compose.yml   # App on port 3000 + speech service + Ollama + one-time model downloads
+├── docker-compose.yml   # App on port 3000; speech service + Ollama behind the optional "ai" profile
 ├── .env.example         # Optional settings (the app runs without a .env)
 └── package.json         # npm start → node server.js
 ```
@@ -182,10 +198,11 @@ flowchart LR
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | Port the server listens on |
-| `OLLAMA_URL` | set by Docker Compose to `http://ollama:11434` | Ollama server. Leave empty to use only the keyword rules |
-| `OLLAMA_MODEL` | `qwen3:4b` | Model used for screening |
-| `OLLAMA_TIMEOUT_MS` | `25000` | How long to wait for the model before falling back to the keyword rules |
-| `STT_URL` | set by Docker Compose to `http://stt:8000` | Speech-to-text service. Leave empty to use only the browser's speech recognition |
+| `OLLAMA_URL` | set by Docker Compose to `http://ollama:11434` | Ollama server (only running with `--profile ai`). Leave empty to use only the keyword rules |
+| `OLLAMA_MODEL` | `qwen3:1.7b` | Small model for screening and for the agent's category fallback |
+| `OLLAMA_TIMEOUT_MS` | `25000` | How long report screening waits for the model before falling back to the keyword rules |
+| `CHAT_LLM_TIMEOUT_MS` | `10000` | How long the voice agent waits for the model during a conversation |
+| `STT_URL` | set by Docker Compose to `http://stt:8000` | Speech-to-text service (only running with `--profile ai`). Without it the browser's speech recognition is used |
 | `WHISPER_MODEL` | `large-v3-turbo` | Whisper model. `small` is about 3× faster and needs ~0.5 GB instead of ~1.2 GB, but makes many more mistakes (see below) |
 | `STT_TIMEOUT_MS` | `90000` | How long the app waits for a transcription |
 
@@ -197,10 +214,11 @@ The prototype needs no API keys. `.env.example` also lists a placeholder for a c
 
 | Dependency | Used for | Cost | If it becomes unavailable |
 |---|---|---|---|
-| Whisper large-v3-turbo (open-weight, MIT licence) via faster-whisper | Speech to text | Free, runs on your own hardware; no per-request cost | The browser's own speech recognition takes over (Chrome/Edge), and residents can always type |
-| Browser `speechSynthesis` | Spoken confirmations | Free, on the device | The confirmation still shows on screen |
-| Ollama + Qwen3 4B (local, open-weight) | Screening out non-complaints | Free, runs on your own hardware; no per-request cost | The keyword rules screen reports instead. The app keeps working, but more borderline text may get through or be rejected |
-| Local rule engine | Category, landmark, urgency | Free, offline | No outside AI service is involved |
+| Browser speech recognition (Chrome/Edge) | Speech to text in the conversation | Free, no key | Optional local Whisper takes over; residents can always type or tap answers |
+| Whisper large-v3-turbo (open-weight, MIT licence) via faster-whisper, optional | Speech to text with language detection | Free, runs on your own hardware; no per-request cost | The browser's own speech recognition takes over (Chrome/Edge), and residents can always type |
+| Browser `speechSynthesis` | The agent's voice | Free, on the device | Every reply is also shown on screen |
+| Ollama + Qwen3 1.7B (local, open-weight), optional | Screening, and the agent's fallback for unclear categories | Free, runs on your own hardware; no per-request cost | The keyword rules screen reports instead. The app keeps working, but more borderline text may get through or be rejected |
+| Local rule engine + agent scripts | Category, landmark, urgency, every reply in 5 languages | Free, offline | No outside AI service is involved |
 | OpenStreetMap tiles + Leaflet (open source) | Maps | Free (OSM tile usage policy; credit shown on the map) | Markers and the ticket list still work; only the map background is missing |
 | Google Fonts | Typography | Free | Falls back to system fonts |
 
@@ -222,20 +240,22 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 
 ## Limitations of this prototype
 
-- Speech is **dictated into the report**. The agent does not yet ask spoken follow-up questions or read back a summary for a yes/no confirmation.
+- The agent's questions and replies are scripted, not generated, so it is reliable and instant but won't chat about unrelated topics. It understands what the keyword rules (and, with `--profile ai`, the small model) understand.
+- Browser speech recognition needs Chrome or Edge and an internet connection (it is Google's/Microsoft's service). Without it, use the optional local Whisper, or type.
+- Many devices have no Tamil, Bengali or Marathi voice; the reply is then shown as text only. Edge's online natural voices cover all five languages.
 - Grouping uses the **same landmark**, not a distance radius.
 - Officer updates, phone calls and resident verification are **simulated** in the officer desk and call log. No real calls are placed.
 - Locations come from 5 known landmarks; a complaint that names no known landmark is flagged "Location needs review" and is not placed on the map. Lanka Crossing is placed at the junction outside BHU's Lanka Gate, as OpenStreetMap has no named point for it.
 - Map tiles load from OpenStreetMap's public servers, which is fine for a demo; a real deployment should use its own tile server or a tile provider.
 - Keyword coverage is strongest for Hindi and English; Tamil, Bengali and Marathi cover the common words for each issue type.
-- On a CPU, the local models take about 9 seconds to transcribe a recording and about 5 seconds to screen a report (longer the first time, while each model loads). A GPU makes both much faster.
+- On a CPU, the optional local models take about 9 seconds to transcribe a recording and a few seconds to screen a report (longer the first time, while each model loads). A GPU makes both much faster.
 - Whisper detects the spoken language by default. A manual language override can still help when audio is short or mixed-language. Bengali recognition is the weakest of the five languages.
 - Our accuracy figures come from synthetic voices; real residents in real streets will be harder.
-- The small model only decides whether text is a complaint. Categories come from the keyword rules, because the model often mislabelled them.
+- The small model's category is used only when no keyword matches, and the citizen confirms it at the read-back.
 
 ## Roadmap (finale)
 
-1. **A fully voice-led conversation.** The agent asks for missing details, reads back a summary, and takes a spoken "haan" or "nahi" for every step, including verification and appeal consent.
+1. **Voice for every step.** The conversation already asks for missing details and confirms by voice; next, the same agent runs outbound calls for status updates, repair verification ("has the pothole been filled?") and appeal consent.
 2. **Better speech and understanding.** Whisper fine-tuned on Indian languages and dialects such as Bhojpuri (e.g. AI4Bharat's models), tested on recordings of real residents, plus a stronger model for context ("light nahi aa rahi": the power supply or a streetlight?) and follow-up questions, with today's rule engine kept as the fallback.
 3. **Real channels.** A missed-call number and WhatsApp voice notes, outbound voice calls for updates and verification, and automatic appeals when a deadline passes.
 4. **Officer tools.** GPS location from the resident's phone, a ward boundary layer on the map, audio evidence on each ticket, and deadline countdowns.
