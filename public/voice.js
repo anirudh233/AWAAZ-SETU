@@ -38,7 +38,8 @@
       if (!result.classList.contains('show')) return;
       const reportId = result.textContent.match(/AS-\d+/)?.[0];
       if (!reportId) return;
-      const language = document.getElementById('language')?.value || 'hi';
+      const selectedLanguage = document.getElementById('language')?.value || 'hi';
+      const language = selectedLanguage === 'auto' ? (window.awaazAnnouncementLanguage || 'hi') : selectedLanguage;
       const mapText = document.getElementById('mapCaption')?.textContent || 'your area';
       const landmark = mapText.split(' · ')[0];
       const count = Number(result.textContent.match(/(\d+) residents have now reported/)?.[1] || 1);
