@@ -200,8 +200,8 @@ Because the core logic needs no paid API, the service costs almost nothing per c
 
 ## Team
 
-| Name | GitHub | Role |
+| Name | GitHub |
 |---|---|---|
-| _Name_ | [s0um0r0y](https://github.com/s0um0r0y) | _Role_ |
-| _Name_ | [Joelviju](https://github.com/Joelviju) | _Role_ |
-| _Name_ | [anirudh233](https://github.com/anirudh233) | _Role_ |
+| _Name_ | [s0um0r0y](https://github.com/s0um0r0y) | 
+| _Name_ | [Joelviju](https://github.com/Joelviju) | 
+| _Name_ | [anirudh233](https://github.com/anirudh233) |
