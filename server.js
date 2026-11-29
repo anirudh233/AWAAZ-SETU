@@ -61,10 +61,24 @@ function seed() {
 function loadDb() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) saveDb(seed());
-  try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch { const fresh = seed(); saveDb(fresh); return fresh; }
+  try {
+    const loaded = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    const maxId = (loaded.tickets || []).reduce((max, ticket) => Math.max(max, Number(String(ticket.id).match(/^AS-(\d+)$/)?.[1] || 0)), 1004);
+    loaded.sequence = Math.max(Number(loaded.sequence) || 1005, maxId + 1, 1005);
+    return loaded;
+  } catch { const fresh = seed(); saveDb(fresh); return fresh; }
 }
 function saveDb(db) { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); version++; broadcastUpdate(); }
 let db = loadDb();
+
+function nextTicketId() {
+  const existing = new Set(db.tickets.map(ticket => ticket.id));
+  const maxId = db.tickets.reduce((max, ticket) => Math.max(max, Number(String(ticket.id).match(/^AS-(\d+)$/)?.[1] || 0)), 1004);
+  let sequence = Math.max(Number(db.sequence) || 1005, maxId + 1, 1005);
+  while (existing.has(`AS-${sequence}`)) sequence++;
+  db.sequence = sequence + 1;
+  return `AS-${sequence}`;
+}
 
 function cleanText(text) { return String(text || '').toLowerCase().normalize('NFKC').replace(/[.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim(); }
 
@@ -272,7 +286,7 @@ async function route(req, res) {
       addHistory(duplicate, `Similar report added; now ${duplicate.reporters.length} residents`, body.name || 'Resident'); saveDb(db);
       return json(res, 201, { ticket: duplicate, duplicate: true, emergency: isEmergency, screenedBy: assessment.method });
     }
-    const id = `AS-${db.sequence++}`;
+    const id = nextTicketId();
     const dept = departments[category] || departments.other;
     const ticket = { id, category, description: body.description.trim(), landmark: place?.name || body.landmark || 'Location needs review', ward: place?.ward || 'Needs review', lat: place?.lat || 25.307, lng: place?.lng || 83.010, reporters: [{ id: `R-${Date.now()}`, name: body.name || 'Resident', language: body.language || 'hi', transcript: body.description, createdAt: now() }], injury, emergency: isEmergency, priority: 'Normal', status: 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: now(), history: [] };
     ticket.priority = priorityFor(ticket); addHistory(ticket, 'Complaint received', body.name || 'Resident');
