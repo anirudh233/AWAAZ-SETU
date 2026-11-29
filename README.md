@@ -2,6 +2,10 @@
 
 **Report a civic problem by speaking, in your own language, and have it followed until it is actually fixed.**
 
+![Awaaz Setu: on the right, a resident's Hindi report about garbage at Assi Ghat is added to an existing ticket and pinned on the map; on the left, the ward officer desk lists complaints by priority with a live OpenStreetMap complaint map](docs/awaaz-setu.png)
+
+<sub>Real screenshots of the prototype running locally (Whisper large-v3-turbo + Qwen3 4B), with demo data.</sub>
+
 Today people report potholes, garbage, broken streetlights and water problems by typing into grievance portals such as CPGRAMS. Awaaz Setu lets them say it instead. It works out what the problem is and where, groups it with reports from neighbours, sends it to the right department with a deadline, and keeps following up.
 
 ---
