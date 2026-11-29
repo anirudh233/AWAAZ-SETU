@@ -43,9 +43,9 @@ The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole
 5. Try a new problem at another landmark, for example *"Naali band hai Godowlia crossing ke paas"* ("the drain is blocked near Godowlia crossing"). This creates a new ticket for the **Drainage** department with a 2-day deadline.
 6. Try something that isn't a complaint, such as *"namaste kaise ho"* ("hello, how are you") or random letters. The report is **rejected** with a hint about which problems you can report, so no junk ticket reaches the officers.
 
-**As an officer** (the **▦ Officer desk** tab, which refreshes every 3 seconds):
+**As an officer** (the **▦ Officer desk** tab, which updates live the moment any report or status changes, in every open window):
 
-7. See open tickets, total residents, high-priority count and resolved count. Sort by priority, number of residents, or newest.
+7. See open tickets, total residents, high-priority count and resolved count. Show **Active** complaints (closed ones hidden) or **All**, and sort by priority, number of residents, or latest report.
 8. Click **AS-1001**. It shows the officer, the deadline, a summary and the history.
 9. Click **Resolved**. A **Citizen says "not fixed"** button appears, because a resident can only dispute a repair that has been claimed. Click it: the ticket is **Reopened**, and the call log records a follow-up call to the resident.
 10. Click **Generate appeal**. The ticket is **escalated to a senior officer**, and the appeal letter opens with the ticket's facts and full timeline, ready to copy.
@@ -96,7 +96,7 @@ flowchart LR
         MIC["🎙 Web Speech API<br/>hi / en / ta / bn / mr"]
         FORM["Citizen report<br/>text · landmark · injury"]
         TTS["🔊 speechSynthesis<br/>confirmation in user's language"]
-        DASH["Officer desk<br/>polls every 3 s"]
+        DASH["Officer desk<br/>live updates (SSE)"]
     end
 
     subgraph Server["server.js (Node.js, no dependencies)"]
@@ -131,7 +131,7 @@ flowchart LR
    - checks for emergency and injury phrases
 3. If an open ticket has the same category and landmark, the report is **added** to it and the priority is recalculated. Otherwise a **new ticket** `AS-####` is created with a department, an officer and a deadline.
 4. The server writes everything to `data/db.json` and returns the ticket.
-5. The browser reads the confirmation aloud in the resident's language. The officer desk picks up the change within 3 seconds.
+5. The browser reads the confirmation aloud in the resident's language. The server pushes an update event (Server-Sent Events) to every open page, so the officer desk shows the change in well under a second. Pages redraw only when the data actually changed, and a slow 10-second refresh remains as a backup.
 6. When the officer changes the status, each update appends to the ticket history and adds an entry to the call log. If the resident says "not fixed", the ticket reopens. An appeal or a CPGRAMS draft can be generated from the full history.
 
 ### API
@@ -145,6 +145,7 @@ flowchart LR
 | `POST` | `/api/tickets/:id/verify` | Resident's answer. Body: `{answer: "yes" \| "no"}`. Only for `Resolved` tickets (`409` otherwise). "no" reopens the ticket |
 | `POST` | `/api/tickets/:id/appeal` | Escalate to a senior officer. Returns the appeal letter |
 | `POST` | `/api/tickets/:id/cpgrams` | Draft a combined complaint for CPGRAMS |
+| `GET` | `/api/events` | Live update stream (Server-Sent Events): sends an `update` event whenever data changes |
 | `POST` | `/api/reset` | Restore the demo data |
 
 ### Project structure

@@ -14,6 +14,15 @@ const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3:4b';
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS || 25000);
 const now = () => new Date().toISOString();
 
+// Live updates: every save bumps `version` and pushes it to open pages over Server-Sent Events,
+// so the officer desk updates the moment data changes instead of on a polling timer.
+// `bootId` lets pages notice a server restart, when `version` starts again from 0.
+const bootId = Date.now().toString(36);
+let version = 0;
+const liveClients = new Set();
+function broadcastUpdate() { for (const client of liveClients) client.write(`event: update\ndata: ${version}\n\n`); }
+setInterval(() => { for (const client of liveClients) client.write(': keep-alive\n\n'); }, 25000).unref();
+
 // Aliases are matched as whole words (see hasTerm), so 'assi' no longer matches 'passing'.
 const landmarks = [
   { name: 'Hanuman Mandir', aliases: ['hanuman mandir', 'hanuman temple', 'hanumn mandr', 'हनुमान मंदिर'], ward: 'Dashashwamedh', lat: 25.3109, lng: 83.0107 },
@@ -54,7 +63,7 @@ function loadDb() {
   if (!fs.existsSync(DB_FILE)) saveDb(seed());
   try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); } catch { const fresh = seed(); saveDb(fresh); return fresh; }
 }
-function saveDb(db) { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); }
+function saveDb(db) { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)); version++; broadcastUpdate(); }
 let db = loadDb();
 
 function cleanText(text) { return String(text || '').toLowerCase().normalize('NFKC').replace(/[.,!?;:]/g, ' ').replace(/\s+/g, ' ').trim(); }
@@ -237,7 +246,14 @@ async function route(req, res) {
   if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type' }); return res.end(); }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (url.pathname === '/api/health') return json(res, 200, { ok: true, model: await getModelStatus(), modelName: OLLAMA_MODEL });
-  if (req.method === 'GET' && url.pathname === '/api/tickets') return json(res, 200, { tickets: db.tickets, calls: db.calls, landmarks: db.landmarks });
+  if (req.method === 'GET' && url.pathname === '/api/tickets') return json(res, 200, { tickets: db.tickets, calls: db.calls, landmarks: db.landmarks, version, bootId });
+  if (req.method === 'GET' && url.pathname === '/api/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write(`retry: 3000\nevent: update\ndata: ${version}\n\n`);
+    liveClients.add(res);
+    req.on('close', () => liveClients.delete(res));
+    return;
+  }
   if (req.method === 'POST' && url.pathname === '/api/reset') { db = seed(); saveDb(db); return json(res, 200, { ok: true }); }
   if (req.method === 'POST' && url.pathname === '/api/tickets') {
     const body = await readBody(req);
