@@ -5,11 +5,52 @@ services:
       - "3000:3000"
     environment:
       PORT: 3000
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen3:4b
+      STT_URL: http://stt:8000
     volumes:
-      # Named volume (not ./data bind mount): it inherits the image's node-user
-      # ownership, so a fresh clone starts on Linux without EACCES errors.
+      # Named volume preserves the image's node-user ownership on Linux.
       - awaaz-data:/app/data
+    depends_on:
+      - ollama
+      - stt
     restart: unless-stopped
+
+  # Open-source speech-to-text (Whisper via faster-whisper). The model (~1.6 GB) downloads into
+  # the whisper-models volume on first start; until then the app falls back to browser speech.
+  stt:
+    build: ./stt
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+    volumes:
+      - whisper-models:/models
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ollama-model-init:
+    image: ollama/ollama
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["ollama"]
+    command: ["pull", "qwen3:4b"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: "no"
 
 volumes:
   awaaz-data:
+  ollama-data:
+  whisper-models:
