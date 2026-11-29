@@ -1,0 +1,8 @@
+{
+  "name": "awaaz-setu-prototype",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A multilingual civic complaint reporting prototype",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}
