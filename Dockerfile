@@ -1,6 +1,6 @@
 FROM node:20-slim
 WORKDIR /app
-COPY package.json server.js ./
+COPY package.json server.js agent.js agent-lines.js ./
 COPY public ./public
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node

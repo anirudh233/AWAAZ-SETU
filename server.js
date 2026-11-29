@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
+const createAgent = require('./agent');
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = __dirname;
@@ -9,9 +10,13 @@ const PUBLIC = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const OLLAMA_URL = String(process.env.OLLAMA_URL || '').replace(/\/$/, '');
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3:4b';
-// CPU inference runs at roughly 10 tokens/s, so keep the wait bounded and fall back to keywords.
+// qwen3:1.7b (~1.4 GB) is small enough for a laptop CPU yet reads Hindi, Hinglish, Tamil, Bengali
+// and Marathi. It is only a fallback: keywords decide first and the agent reads back every guess.
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3:1.7b';
+// CPU inference is slow, so keep the wait bounded and fall back to keywords.
 const OLLAMA_TIMEOUT_MS = Number(process.env.OLLAMA_TIMEOUT_MS || 25000);
+// In a live conversation the citizen is waiting, so the agent gives the model less time.
+const CHAT_LLM_TIMEOUT_MS = Number(process.env.CHAT_LLM_TIMEOUT_MS || 10000);
 // Open-source speech-to-text service (stt/, Whisper via faster-whisper). Empty = browser speech only.
 const STT_URL = String(process.env.STT_URL || '').replace(/\/$/, '');
 const STT_TIMEOUT_MS = Number(process.env.STT_TIMEOUT_MS || 90000);
@@ -155,11 +160,11 @@ const complaintSchema = {
   additionalProperties: false
 };
 
-async function assessWithOllama(description) {
+async function assessWithOllama(description, timeoutMs = OLLAMA_TIMEOUT_MS) {
   const response = await fetch(`${OLLAMA_URL}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
       model: OLLAMA_MODEL,
       stream: false,
@@ -218,15 +223,28 @@ async function validateComplaint(description) {
 }
 
 async function getModelStatus() {
-  if (!OLLAMA_URL) return 'disabled; keyword screening active';
+  if (!OLLAMA_URL) return 'off; keyword rules active';
   try {
     const response = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
-    if (!response.ok) return 'starting; keyword fallback active';
+    if (!response.ok) return 'starting; keyword rules active';
     const data = await response.json();
     const ready = (data.models || []).some(model => model.name === OLLAMA_MODEL || model.name.startsWith(`${OLLAMA_MODEL}:`));
-    return ready ? `${OLLAMA_MODEL} ready` : `${OLLAMA_MODEL} downloading; keyword fallback active`;
+    return ready ? `${OLLAMA_MODEL} ready` : `${OLLAMA_MODEL} downloading; keyword rules active`;
   } catch {
-    return 'starting; keyword fallback active';
+    // The model service is optional (docker compose --profile ai up); without it the app uses rules.
+    return 'off; keyword rules active';
+  }
+}
+
+// The voice agent asks the local model only when keywords found no category.
+async function llmCategory(text) {
+  if (!(await getModelStatus()).endsWith('ready')) return null;
+  try {
+    const result = await assessWithOllama(text, CHAT_LLM_TIMEOUT_MS);
+    return result.is_civic_complaint && result.confidence >= 0.6 && result.category !== 'other' ? result.category : null;
+  } catch (error) {
+    console.warn(`Local LLM skipped: ${error.message}`);
+    return null;
   }
 }
 
@@ -283,7 +301,7 @@ async function getSpeechStatus() {
     if (data.status === 'error') return { ready: false, label: `${data.model} failed to load; browser speech active` };
     return { ready: false, label: `${data.model} loading (first start downloads it); browser speech active` };
   } catch {
-    return { ready: false, label: 'starting; browser speech active' };
+    return { ready: false, label: 'off; browser speech active' };
   }
 }
 function readBody(req) { return new Promise((resolve, reject) => { let raw = ''; req.on('data', chunk => { raw += chunk; if (raw.length > 1e6) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
@@ -291,6 +309,36 @@ function sendUpdate(ticket, message, result = 'Simulated answer') {
   const call = { id: `CALL-${Date.now()}`, ticketId: ticket.id, direction: 'outbound', language: 'hi/en', script: message, result, reply: result === 'Simulated answer' ? 'No' : '', at: now() };
   db.calls.unshift(call); return call;
 }
+// Files a report: joins an open ticket for the same problem at the same landmark, or opens a new
+// one routed to the right department with a deadline. Used by the form API and the voice agent.
+function fileReport({ category, place, injury, emergency, language, transcript, name, description, needsReview }) {
+  const reporter = { id: `R-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name || 'Resident', language: language || 'hi', transcript, createdAt: now() };
+  const duplicate = place && db.tickets.find(t => t.category === category && t.landmark === place.name && t.status !== 'Closed');
+  if (duplicate) {
+    duplicate.reporters.push(reporter);
+    duplicate.injury = duplicate.injury || injury; duplicate.emergency = duplicate.emergency || emergency; duplicate.priority = priorityFor(duplicate);
+    addHistory(duplicate, `Similar report added; now ${duplicate.reporters.length} residents${needsReview ? ' (caller needs a staff call-back)' : ''}`, reporter.name);
+    saveDb(db);
+    return { ticket: duplicate, duplicate: true };
+  }
+  const dept = departments[category] || departments.other;
+  // English summary for the officer, whatever language the citizen spoke (spec 6e).
+  const summary = description || `${labelFor(category)} reported near ${place?.name || 'an unconfirmed location'}${place ? `, ${place.ward}` : ''}. Injury: ${injury ? 'yes' : 'no'}.${emergency ? ' EMERGENCY.' : ''} Citizen said: "${String(transcript).slice(0, 300)}"`;
+  const ticket = { id: nextTicketId(), category, description: summary, landmark: place?.name || 'Location needs review', ward: place?.ward || 'Needs review', lat: place?.lat || 25.307, lng: place?.lng || 83.010, reporters: [reporter], injury, emergency, priority: 'Normal', status: 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: now(), history: [], needsReview: Boolean(needsReview) };
+  ticket.priority = priorityFor(ticket);
+  addHistory(ticket, needsReview ? 'Complaint received by voice agent; needs human review' : 'Complaint received', reporter.name);
+  db.tickets.unshift(ticket); saveDb(db);
+  return { ticket, duplicate: false };
+}
+const categoryLabels = { pothole: 'Pothole / road damage', water: 'Water supply problem', garbage: 'Garbage', streetlight: 'Streetlight fault', power: 'Power cut', drain: 'Drain problem', ration: 'Ration / pension problem', other: 'Civic problem' };
+function labelFor(category) { return categoryLabels[category] || categoryLabels.other; }
+function logCall({ ticketId, language, script, result }) {
+  db.calls.unshift({ id: `CALL-${Date.now()}`, ticketId, direction: 'inbound', language, script, result, reply: '', at: now() });
+  saveDb(db);
+}
+
+const agent = createAgent({ classify, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, llmCategory });
+
 function draftAppeal(ticket) {
   return `To: ${ticket.ward} ${ticket.department} Senior Officer\nSubject: Appeal for unresolved civic complaint ${ticket.id}\n\nResidents report ${ticket.category} near ${ticket.landmark}, ${ticket.ward}. First reported: ${new Date(ticket.createdAt).toLocaleDateString()}. Reporters: ${ticket.reporters.length}. Injury reported: ${ticket.injury ? 'Yes' : 'No'}. Current status: ${ticket.status}. Deadline: ${new Date(ticket.deadline).toLocaleDateString()}.\n\nTimeline:\n${ticket.history.map(h => `- ${new Date(h.at).toLocaleString()}: ${h.event} (${h.actor})`).join('\n')}\n\nCitizen consent for escalation: recorded in this prototype.`;
 }
@@ -342,18 +390,14 @@ async function route(req, res) {
     const place = resolveLandmark(`${body.description} ${body.landmark || ''}`);
     const isEmergency = urgency(body.description);
     const injury = Boolean(body.injury || matchesAny(body.description, injuryTerms));
-    const duplicate = place && db.tickets.find(t => t.category === category && t.landmark === place.name && !['Closed'].includes(t.status));
-    if (duplicate) {
-      duplicate.reporters.push({ id: `R-${Date.now()}`, name: body.name || 'Resident', language: body.language || 'hi', transcript: body.description, createdAt: now() });
-      duplicate.injury = duplicate.injury || injury; duplicate.emergency = duplicate.emergency || isEmergency; duplicate.priority = priorityFor(duplicate);
-      addHistory(duplicate, `Similar report added; now ${duplicate.reporters.length} residents`, body.name || 'Resident'); saveDb(db);
-      return json(res, 201, { ticket: duplicate, duplicate: true, emergency: isEmergency, screenedBy: assessment.method });
-    }
-    const id = nextTicketId();
-    const dept = departments[category] || departments.other;
-    const ticket = { id, category, description: body.description.trim(), landmark: place?.name || body.landmark || 'Location needs review', ward: place?.ward || 'Needs review', lat: place?.lat || 25.307, lng: place?.lng || 83.010, reporters: [{ id: `R-${Date.now()}`, name: body.name || 'Resident', language: body.language || 'hi', transcript: body.description, createdAt: now() }], injury, emergency: isEmergency, priority: 'Normal', status: 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: now(), history: [] };
-    ticket.priority = priorityFor(ticket); addHistory(ticket, 'Complaint received', body.name || 'Resident');
-    db.tickets.unshift(ticket); saveDb(db); return json(res, 201, { ticket, duplicate: false, emergency: isEmergency, screenedBy: assessment.method });
+    const { ticket, duplicate } = fileReport({ category, place, injury, emergency: isEmergency, language: body.language, transcript: body.description, name: body.name, description: body.description.trim() });
+    return json(res, 201, { ticket, duplicate, emergency: isEmergency, screenedBy: assessment.method });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/chat') {
+    // One turn of the voice conversation: {sessionId, event: start|message|silence, text, language,
+    // speechLanguage, confidence} -> the agent's reply, its language, answer buttons and progress.
+    const body = await readBody(req);
+    return json(res, 200, await agent.handle(body));
   }
   const match = url.pathname.match(/^\/api\/tickets\/(AS-\d+)\/(status|verify|appeal|cpgrams)$/);
   if (match && req.method === 'POST') {
