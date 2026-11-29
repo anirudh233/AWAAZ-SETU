@@ -30,6 +30,8 @@ Open **<http://localhost:3000>** in any modern browser and allow microphone acce
 
 The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole at **Hanuman Mandir**, has already been reported by **49 residents**.
 
+> **Tip:** on a desktop, the **⇆ Side by side** tab shows the citizen screen and the officer desk together, so you can watch a report arrive live. You can also open <http://localhost:3000/#citizen> and <http://localhost:3000/#officer> in two windows.
+
 **As a citizen** (the **◉ Citizen call** tab):
 
 1. Choose your language: हिन्दी, English, தமிழ், বাংলা or मराठी.
