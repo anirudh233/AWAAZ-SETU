@@ -21,8 +21,12 @@ docker compose up --build
 Open **<http://localhost:3000>** in **Chrome or Edge** and allow microphone access.
 
 - **No `.env` file and no API keys.** The voice agent runs on built-in multilingual rules, the browser's own speech recognition (Chrome/Edge) and the device's voices. The app opens straight away.
-- **Spoken-language detection is on by default.** A small open-source model (**Whisper base**, ~145 MB, downloaded on first start, ~250 MB RAM) runs in a `lid` container and identifies which language each citizen is speaking, in about a second. Until it is ready, the language comes from the transcript and the picker.
-- **Optional local AI models** (open source, run on your machine): `docker compose --profile ai up --build` also starts **Whisper large-v3-turbo** (speech to text with automatic language detection, ~1.2 GB RAM) and **Qwen3 1.7B** via [Ollama](https://ollama.com) (a small model the agent asks only when the rules can't tell what a complaint is about, ~1.5 GB RAM). The first start downloads about 3 GB. Give Docker at least 4 GB of memory (Docker Desktop → Settings → Resources). Each service has a memory cap, so a model can't take down the Docker engine. Use `WHISPER_MODEL=small` on low-memory machines.
+- **Two small open-source models run locally by default**, in one `local-models` container (~265 MB downloaded on first start, ~800 MB RAM, ready in about 15 seconds; no LLM server):
+  - **Whisper base** identifies which language each citizen is speaking, in about a second.
+  - **multilingual-e5-small** (118M parameters) understands what a complaint is about when no keyword matches ("stray dogs are biting kids"), screens out chit-chat, and understands answers like "you got it right". About 10 ms per sentence.
+
+  The app opens straight away and uses its keyword rules until the models are ready.
+- **Optional:** `docker compose --profile ai up --build` also starts **Whisper large-v3-turbo** (~1.6 GB download, ~1.2 GB RAM), which transcribes speech on the machine itself, for browsers without speech recognition and to re-transcribe a turn spoken in an unexpected language. Use `WHISPER_MODEL=small` on low-memory machines.
 - **No npm packages.** The server uses only Node.js built-in modules, so there is nothing to install.
 - Data is saved in a Docker volume. **Reset demo ↻** (top right) restores the seeded tickets.
 - To stop: `Ctrl+C`, then `docker compose down` (add `--profile ai` if you started the models). Add `-v` to also delete the saved data and the downloaded models.
@@ -89,7 +93,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | 🏢 **Route with a deadline** | Each category maps to a department, an officer and a service deadline (for example pothole → Public Works, 2 days; water → Water Works, 1 day) |
 | 🗺 **Show it on a map** | Real OpenStreetMap maps (Leaflet). After a report, the citizen's map zooms to the location. The officer's map shows every complaint, sized by residents affected and coloured by priority; click a circle to open the ticket. Landmark coordinates come from OpenStreetMap |
 | 🔊 **Speak back** | Every agent reply is spoken in the resident's language with the device's built-in voices (`speechSynthesis`), one sentence at a time so long replies aren't cut off. If the device has no voice for a language, the reply is shown as text |
-| 🤖 **Small local LLM (optional)** | When the rules find no category, the agent asks **Qwen3 1.7B** on Ollama. The read-back step lets the citizen catch a wrong guess |
+| 🤖 **Small understanding model** | When the rules find no category, **multilingual-e5-small** (118M parameters, ~10 ms) compares the sentence with example complaints in all five languages and picks the closest, if it is clearly ahead of the runner-up. It also screens out chit-chat and understands yes/no answers the word lists miss. The read-back step lets the citizen catch a wrong guess |
 | 🔁 **Verify the fix** | Once an officer marks a ticket resolved, a resident's "not fixed" reopens it and the event goes into its history |
 | 📜 **Escalate** | Generates an appeal letter to a senior officer, with the ticket's facts and timeline as evidence |
 | 🏛 **CPGRAMS mode** | For cities that aren't partners, drafts one combined complaint for a Common Service Centre operator to submit |
@@ -119,18 +123,19 @@ flowchart LR
         WF["Workflow<br/>status · history · calls<br/>appeal · CPGRAMS draft"]
     end
 
-    LLM["Ollama container (optional)<br/>Qwen3 1.7B"]
+    LM["local-models container<br/>Whisper base (language ID)<br/>multilingual-e5-small (meaning)"]
     STT["stt container (optional)<br/>Whisper large-v3-turbo"]
     DB[("data/db.json<br/>(Docker volume)")]
 
     MIC -- audio --> API
     API -- "/api/transcribe" --> STT
     FORM -- "/api/chat" --> AGT
-    AGT <--> LLM
+    AGT <--> LM
+    MIC -- "/api/detect-language" --> LM
     AGT --> CLS
     AGT -- reply --> TTS
     API --> SCR
-    SCR <--> LLM
+    SCR <--> LM
     SCR --> CLS & LMK & URG --> GRP --> WF --> DB
     API -- ticket --> TTS
     DASH <--> API
@@ -139,7 +144,7 @@ flowchart LR
 **How a conversation works (`POST /api/chat`, one call per turn):**
 
 1. The agent works out the language of each utterance from its script (Tamil, Bengali, Devanagari) and its words (Marathi vs Hindi, Hinglish vs English). One-word answers such as "haan" keep the current language.
-2. It extracts what it can: category (multilingual keywords, then the optional small LLM), landmark (whole-word and fuzzy match), injury and emergency phrases. Whatever the citizen mentions is kept, whichever question was asked.
+2. It extracts what it can: category (multilingual keywords, then multilingual-e5-small), landmark (whole-word and fuzzy match), injury and emergency phrases. Whatever the citizen mentions is kept, whichever question was asked.
 3. It asks for the first missing detail: category → place → injury (for potholes, drains and garbage). Then it reads the complaint back. "Yes" files the ticket; "no" asks what is wrong; a reply with the right details ("nahi, Assi Ghat ke paas") corrects it directly.
 4. If a question fails, it re-asks, then offers numbered options, then hands off to staff with a **Needs review** ticket. A place it can't find after two tries is filed as "Location needs review" rather than blocking the citizen. Two silences end the call with a call-back logged.
 5. The ticket gets an English summary for the officer and keeps the citizen's own words. The call is recorded in the call log.
@@ -162,7 +167,7 @@ flowchart LR
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | Health check, screening-model status and speech-model status (`speechReady`) |
+| `GET` | `/api/health` | Health check: understanding model (`model`), language detection (`languageIdReady`) and optional transcriber (`speechReady`) |
 | `POST` | `/api/chat` | One turn of the voice conversation. Body: `{sessionId?, event: "start" \| "message" \| "silence", text?, language?, speechLanguage?, confidence?}`. Returns `{sessionId, reply, language, step, options, slots, done, ticket?, duplicate?, endReason?}` |
 | `POST` | `/api/detect-language` | Which of hi, en, ta, bn, mr is spoken in a recording (no transcription). Body: raw audio. Returns `{language, probability, top, seconds}` |
 | `POST` | `/api/transcribe?language=auto` | Speech to text with automatic language detection. Set `language=hi` (or another supported code) to force a language. Body: raw recording (webm, ogg, mp4 or wav, up to 15 MB). Returns `{text, language, seconds, model}`, or `503` while the speech model is loading |
@@ -188,10 +193,12 @@ flowchart LR
 │   ├── voice.js         # Text to speech with the device's voices, interruptible
 │   └── vendor/leaflet/  # Leaflet 1.9.4 map library (BSD licence), bundled so no CDN is needed
 ├── stt/
-│   ├── server.py        # Speech-to-text service: Whisper via faster-whisper, stdlib HTTP server
+│   ├── server.py        # Local models service: Whisper (transcribe / language ID) + classify, stdlib HTTP server
+│   ├── nlu.py           # multilingual-e5-small via ONNX Runtime: nearest-example classification
+│   ├── nlu_examples.json # Example sentences per category and yes/no, in 5 languages + Hinglish
 │   └── Dockerfile       # python:3.11-slim + faster-whisper, model kept in a volume
 ├── Dockerfile           # node:20-slim, runs as the non-root node user
-├── docker-compose.yml   # App on port 3000; speech service + Ollama behind the optional "ai" profile
+├── docker-compose.yml   # App on port 3000 + local-models (language ID, understanding); big Whisper behind the optional "ai" profile
 ├── .env.example         # Optional settings (the app runs without a .env)
 └── package.json         # npm start → node server.js
 ```
@@ -201,10 +208,8 @@ flowchart LR
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | Port the server listens on |
-| `OLLAMA_URL` | set by Docker Compose to `http://ollama:11434` | Ollama server (only running with `--profile ai`). Leave empty to use only the keyword rules |
-| `OLLAMA_MODEL` | `qwen3:1.7b` | Small model for screening and for the agent's category fallback |
-| `OLLAMA_TIMEOUT_MS` | `25000` | How long report screening waits for the model before falling back to the keyword rules |
-| `CHAT_LLM_TIMEOUT_MS` | `10000` | How long the voice agent waits for the model during a conversation |
+| `NLU_URL` | set by Docker Compose to `http://local-models:8000` | Understanding model. Leave empty to use only the keyword rules |
+| `NLU_MIN_SCORE` / `NLU_MIN_MARGIN` | `0.7` / `0.01` | How close a sentence must be to its nearest example, and how far ahead of the runner-up, for the model's label to be used |
 | `LID_URL` | set by Docker Compose to `http://lid:8000` | Spoken-language detection service. Leave empty to detect language from the transcript only |
 | `WHISPER_LID_MODEL` | `base` | Model for language detection (`tiny`, `base`, `small`; bigger is slower per turn) |
 | `STT_URL` | set by Docker Compose to `http://stt:8000` | Speech-to-text service (only running with `--profile ai`). Without it the browser's speech recognition is used |
@@ -223,12 +228,24 @@ The prototype needs no API keys. `.env.example` also lists a placeholder for a c
 | Browser speech recognition (Chrome/Edge) | Speech to text in the conversation | Free, no key | Optional local Whisper takes over; residents can always type or tap answers |
 | Whisper large-v3-turbo (open-weight, MIT licence) via faster-whisper, optional | Speech to text with language detection | Free, runs on your own hardware; no per-request cost | The browser's own speech recognition takes over (Chrome/Edge), and residents can always type |
 | Browser `speechSynthesis` | The agent's voice | Free, on the device | Every reply is also shown on screen |
-| Ollama + Qwen3 1.7B (local, open-weight), optional | Screening, and the agent's fallback for unclear categories | Free, runs on your own hardware; no per-request cost | The keyword rules screen reports instead. The app keeps working, but more borderline text may get through or be rejected |
+| multilingual-e5-small (open-weight, MIT licence) via ONNX Runtime | Understanding complaints no keyword covers, screening, yes/no backup | Free, runs locally, ~10 ms per sentence | The keyword rules decide alone; unclear complaints get numbered options instead of a guess |
 | Local rule engine + agent scripts | Category, landmark, urgency, every reply in 5 languages | Free, offline | No outside AI service is involved |
 | OpenStreetMap tiles + Leaflet (open source) | Maps | Free (OSM tile usage policy; credit shown on the map) | Markers and the ticket list still work; only the map background is missing |
 | Google Fonts | Typography | Free | Falls back to system fonts |
 
-No paid API is involved, so the service costs almost nothing per complaint. Both AI models run locally, and each has a fallback: browser speech recognition for Whisper, and the rule engine for the screening model. So the service keeps working if a model is slow, missing or swapped out. Cloud models can be added the same way later.
+No paid API is involved, so the service costs almost nothing per complaint. Every AI model runs locally, and each has a fallback: browser speech recognition for Whisper, the transcript for language detection, and the rule engine for the understanding model. So the service keeps working if a model is slow, missing or swapped out. Cloud models can be added the same way later.
+
+### How we chose the understanding model
+
+We wrote 57 complaints that are **not** in the model's examples (7 per category plus 3 "other" and 5 chit-chat, across Hindi, Hinglish, English, Marathi, Tamil and Bengali) and compared two small multilingual sentence models of the same size (118M parameters, ~118 MB quantised). "Unsure" means the agent asks a question instead of guessing; for chit-chat, unsure or "not a complaint" counts as right.
+
+| | Right | Model's confident guesses right |
+|---|---|---|
+| Keyword rules alone | 41/57 (72%) | — |
+| Keywords + paraphrase-multilingual-MiniLM-L12-v2 | 45/57 (79%) | 25/46 |
+| **Keywords + multilingual-e5-small** (default) | **46/57 (81%)** | **26/34** |
+
+Of the 11 misses, 8 are "unsure" (the agent asks) and 3 are wrong guesses, which the citizen corrects at the read-back. On 10 held-out yes/no answers in 5 languages, e5-small alone got 10/10. Classifying takes about 13 ms per sentence including the network hop.
 
 ### How we chose the speech model
 
@@ -246,7 +263,7 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 
 ## Limitations of this prototype
 
-- The agent's questions and replies are scripted, not generated, so it is reliable and instant but won't chat about unrelated topics. It understands what the keyword rules (and, with `--profile ai`, the small model) understand.
+- The agent's questions and replies are scripted, not generated, so it is reliable and instant but won't chat about unrelated topics. It understands what the keyword rules and the small e5 model understand.
 - Browser speech recognition needs Chrome or Edge and an internet connection (it is Google's/Microsoft's service). Without it, use the optional local Whisper, or type.
 - Language detection was checked on synthetic (espeak) clips, where it was reliable for English and Hindi-vs-other but weak for robotic Tamil and Bengali voices; real speakers should do better, but this needs testing with real recordings. Because of that, it only overrides the recogniser when it is confident. Mid-call language changes are re-checked only when the recogniser is unsure.
 - Many devices have no Tamil, Bengali or Marathi voice; the reply is then shown as text only. Edge's online natural voices cover all five languages.
@@ -255,10 +272,10 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 - Locations come from 5 known landmarks; a complaint that names no known landmark is flagged "Location needs review" and is not placed on the map. Lanka Crossing is placed at the junction outside BHU's Lanka Gate, as OpenStreetMap has no named point for it.
 - Map tiles load from OpenStreetMap's public servers, which is fine for a demo; a real deployment should use its own tile server or a tile provider.
 - Keyword coverage is strongest for Hindi and English; Tamil, Bengali and Marathi cover the common words for each issue type.
-- On a CPU, the optional local models take about 9 seconds to transcribe a recording and a few seconds to screen a report (longer the first time, while each model loads). A GPU makes both much faster.
+- On a CPU, the optional large Whisper takes about 9 seconds to transcribe a recording. A GPU makes both much faster.
 - Whisper detects the spoken language by default. A manual language override can still help when audio is short or mixed-language. Bengali recognition is the weakest of the five languages.
 - Our accuracy figures come from synthetic voices; real residents in real streets will be harder.
-- The small model's category is used only when no keyword matches, and the citizen confirms it at the read-back.
+- The small model's category is used only when no keyword matches and it is clearly ahead of the runner-up; the citizen confirms it at the read-back. Its 57-sentence test set was written by us; real complaints will be messier.
 
 ## Roadmap (finale)
 

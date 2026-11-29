@@ -9,8 +9,9 @@
 //                                                       └ no  → correction → readback
 //   side exits: emergency (call 112, ticket marked Critical), human hand-off, silence
 //
-// Understanding uses the multilingual keyword rules in server.js. A small local LLM (Ollama) is
-// asked only when keywords find no category, and the read-back step makes its guesses safe.
+// Understanding uses the multilingual keyword rules in server.js first. A small multilingual
+// sentence model (multilingual-e5-small, ~10 ms per sentence) decides when no keyword matches and backs up the
+// yes/no word lists; the read-back step lets the citizen correct any wrong guess.
 
 const crypto = require('node:crypto');
 const { LINES, CATEGORY_PHRASE, CATEGORY_CHIP, PLACE_NAME, YES_NO_CHIP, OTHER_PLACE_CHIP, CORRECTION_CHIP } = require('./agent-lines');
@@ -84,7 +85,13 @@ const PROBLEM_WORDS = ['shikayat', 'problem', 'samasya', 'issue', 'complaint', '
 function fill(template, values) { return template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''); }
 
 module.exports = function createAgent(deps) {
-  const { classify, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, llmCategory } = deps;
+  const { classify, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory, modelYesNo } = deps;
+  // Word lists first (instant, precise); the model only for answers they don't cover.
+  async function answerOf(text) {
+    const answer = yesNo(text);
+    if (answer || !modelYesNo || words(text).length < 2) return answer;
+    return modelYesNo(text).catch(() => null);
+  }
   const sessions = new Map();
   const placeByName = name => landmarks.find(l => l.name === name) || null;
 
@@ -127,9 +134,9 @@ module.exports = function createAgent(deps) {
     if (category === 'other') {
       category = null;
       // Only free-form answers go to the model; "haan" or "3" never needs it.
-      if (['complaint', 'category', 'correction'].includes(s.step) && words(text).length >= 3 && llmCategory) {
-        const guess = await llmCategory(text).catch(() => null);
-        if (guess) { category = guess; s.method = 'keywords + local LLM'; }
+      if (['complaint', 'category', 'correction'].includes(s.step) && words(text).length >= 2 && modelCategory) {
+        const guess = await modelCategory(text).catch(() => null);
+        if (guess) { category = guess; s.method = 'keywords + e5-small'; }
       }
     }
     const negated = yesNo(text) === 'no';
@@ -257,7 +264,7 @@ module.exports = function createAgent(deps) {
       if (found.category && found.category !== s.category) { s.category = found.category; changed = true; }
       if (found.place && found.place !== s.place) { s.place = found.place; s.placeSkipped = false; changed = true; }
       if (found.injury && !s.injury) { s.injury = true; changed = true; }
-      const answer = yesNo(text);
+      const answer = await answerOf(text);
       if (step === 'readback' && answer === 'yes' && !changed) return submit(s);
       if (changed) {
         if (++s.corrections > 2) return handOff(s);
@@ -285,7 +292,7 @@ module.exports = function createAgent(deps) {
       if (n) s.place = placeByName(PLACE_ORDER[n - 1]);
       else if (matchesAny(text, OTHER_PLACE_TERMS)) s.placeSkipped = true;
     }
-    if (step === 'injury' && s.injury === null) { const answer = yesNo(text); if (answer) s.injury = answer === 'yes'; }
+    if (step === 'injury' && s.injury === null) { const answer = await answerOf(text); if (answer) s.injury = answer === 'yes'; }
 
     const next = nextStep(s);
     const understoodNothing = !found.category && !found.place && !found.injury && !found.emergency;

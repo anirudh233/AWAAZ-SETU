@@ -1,7 +1,7 @@
-"""Awaaz Setu speech-to-text service.
+"""Awaaz Setu local models service: speech, language detection and understanding.
 
-Runs open-source Whisper models (via faster-whisper / CTranslate2) on the local machine and
-exposes three endpoints:
+Runs open-source Whisper models (via faster-whisper / CTranslate2) and a small multilingual
+sentence model (multilingual-e5-small, see nlu.py) on the local machine and exposes four endpoints:
 
   GET  /health                     -> {"status": "loading" | "ready" | "error" | "off", "model": ...,
                                        "lid_status": ..., "lid_model": ...}
@@ -10,6 +10,8 @@ exposes three endpoints:
                                                "duration", "seconds"}
   POST /detect?candidates=hi,en    -> spoken-language identification only (no transcription)
                                       returns {"language", "probability", "top", "seconds"}
+  POST /classify                   -> body {"text", "labelset": "category" | "yesno"}
+                                      returns {"label", "score", "margin", "scores", "ms"}
 
 Two models, each optional: WHISPER_MODEL transcribes (set "none" to skip it) and
 WHISPER_LID_MODEL only identifies the language. A small model such as "base" identifies the
@@ -30,6 +32,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy
 from faster_whisper import WhisperModel, decode_audio
+
+import nlu
 
 # large-v3-turbo was the best open model in our tests: 9% character errors on noisy Hindi, Hinglish,
 # Tamil and Marathi complaints, ~1.2 GB RAM. 'small' is 3x faster but misspells key words (40%).
@@ -187,11 +191,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - http.server naming
         if urlparse(self.path).path == "/health":
             return self.send_json(200, {"status": state["status"], "model": MODEL_NAME, "error": state["error"], "loaded_in": state["loaded_in"],
-                                        "lid_status": "ready" if lid_model()[0] else lid_state["status"], "lid_model": lid_model()[1] or LID_MODEL_NAME})
+                                        "lid_status": "ready" if lid_model()[0] else lid_state["status"], "lid_model": lid_model()[1] or LID_MODEL_NAME,
+                                        "nlu_status": nlu.state["status"], "nlu_model": nlu.state["model"]})
         return self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):  # noqa: N802 - http.server naming
         url = urlparse(self.path)
+        if url.path == "/classify":
+            return self.classify()
         if url.path not in ("/transcribe", "/detect"):
             return self.send_json(404, {"error": "Not found"})
         detecting = url.path == "/detect"
@@ -224,6 +231,25 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[{result['language']}] {result['duration']} s audio in {result['seconds']} s: {result['text'][:80]}", flush=True)
         return self.send_json(200, result)
 
+    def classify(self):
+        if nlu.state["status"] != "ready":
+            return self.send_json(503, {"error": f"Understanding model is {nlu.state['status']}"})
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(min(length, 100_000)) or b"{}")
+            text = str(body.get("text", "")).strip()[:1000]
+            labelset = body.get("labelset", "category")
+            if not text:
+                return self.send_json(400, {"error": "No text"})
+            result = nlu.classify(text, labelset)
+        except KeyError:
+            return self.send_json(400, {"error": "Unknown labelset"})
+        except Exception as error:  # noqa: BLE001
+            print(f"Classification failed: {error}", flush=True)
+            return self.send_json(422, {"error": "Could not classify the text"})
+        print(f"[classify:{labelset}] {result['label']} {result['score']} (+{result['margin']}) in {result['ms']} ms: {text[:60]}", flush=True)
+        return self.send_json(200, result)
+
     def log_message(self, *_):  # keep logs to the useful lines printed above
         pass
 
@@ -231,5 +257,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=load_model, daemon=True).start()
     threading.Thread(target=load_lid_model, daemon=True).start()
+    threading.Thread(target=nlu.load, daemon=True).start()
     print(f"Speech service on :{PORT} (transcribe '{MODEL_NAME}', language-ID '{LID_MODEL_NAME}', {DEVICE}/{COMPUTE_TYPE}); loading…", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
