@@ -23,7 +23,7 @@
 <main class="grid" id="views" data-view="citizen"><section class="card citizen" id="citizenView"><div class="card-head"><div><div class="card-title">Report a local issue</div><div class="subtle">Speak or type in the language you’re comfortable with.</div></div><select id="language" class="lang"><option value="hi">हिन्दी</option><option value="en">English</option><option value="ta">தமிழ்</option><option value="bn">বাংলা</option><option value="mr">मराठी</option></select></div>
 <div class="callout"><span>✳</span><span>Reports near the same place are grouped together, so officers can see how many residents are affected.</span></div>
 <label class="field-label" for="name">Your name <span style="font-weight:400;text-transform:none;color:#96a097">(optional)</span></label><input id="name" class="text-input" placeholder="e.g. Rani Devi">
-<label class="field-label" for="description">What happened?</label><textarea id="description" class="textarea" placeholder="For example: There is a large pothole outside Hanuman Mandir. A cyclist fell yesterday."></textarea><div class="mic-line"><span>Try: “हनुमान मंदिर के सामने बड़ा गड्ढा है”</span><button class="mic" id="micBtn">🎙 &nbsp;Speak</button><button class="mic" id="resetVoiceBtn" type="button" title="Clear the transcript and retry speech input">↻ Clear &amp; retry</button></div>
+<label class="field-label" for="description">What happened?</label><textarea id="description" class="textarea" placeholder=""></textarea><div class="mic-line"><span id="samplePrompt"></span><button class="mic" id="micBtn">🎙 &nbsp;Speak</button><button class="mic" id="resetVoiceBtn" type="button" title="Clear the transcript and retry speech input">↻ Clear &amp; retry</button></div>
 <label class="field-label" for="place">Nearby landmark <span style="font-weight:400;text-transform:none;color:#96a097">(if known)</span></label><input id="place" class="text-input" placeholder="Hanuman Mandir, Assi Ghat, BHU Gate…">
 <label style="display:flex;gap:8px;align-items:center;margin-top:15px;font-size:11px;color:#58685e"><input id="injury" type="checkbox"> Someone was injured</label>
 <button class="primary full" id="submitBtn">Review and submit report &nbsp;→</button><div id="result" class="success" aria-live="polite"></div>
@@ -40,6 +40,15 @@ const $ = id => document.getElementById(id);
 let state = { tickets: [], calls: [], selected: null };
 const labels = {pothole:'Road damage / pothole',water:'Water supply',garbage:'Garbage collection',streetlight:'Streetlight',power:'Power outage',drain:'Drainage',ration:'Ration / pension',other:'Other civic issue'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const complaintExamples = {
+ hi: 'हनुमान मंदिर के पास सड़क पर बड़ा गड्ढा है।',
+ en: 'There is a large pothole near Hanuman Mandir.',
+ ta: 'அஸ்ஸி காட் அருகே சாலையில் பெரிய பள்ளம் உள்ளது.',
+ bn: 'লঙ্কা ক্রসিংয়ের কাছে রাস্তায় বড় গর্ত হয়েছে।',
+ mr: 'बीएचयू गेटजवळ रस्त्यावर मोठा खड्डा आहे.'
+};
+function updateComplaintExample(){const example=complaintExamples[$('language').value]||complaintExamples.hi;$('samplePrompt').textContent=`Try: “${example}”`;$('description').placeholder=example}
+updateComplaintExample();$('language').addEventListener('change',updateComplaintExample);
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2600)}
 async function api(path, options={}) { const res = await fetch(path,{headers:{'Content-Type':'application/json'},...options});const data=await res.json();if(!res.ok)throw new Error(data.error||'Request failed');return data }
 // Server data version: skip responses that are unchanged or older than what is on screen, so the
