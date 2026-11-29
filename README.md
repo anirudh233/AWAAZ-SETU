@@ -38,7 +38,7 @@ The demo town is **Varanasi**, seeded with 4 open issues. One of them, a pothole
 
 **As a citizen** (the **◉ Citizen call** tab):
 
-1. Choose your language: हिन्दी, English, தமிழ், বাংলা or मराठी.
+1. Leave language on **Auto detect** (recommended), or choose हिन्दी, English, தமிழ், বাংলা or मराठी to force that language.
 2. Tap **🎙 Speak** and say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"*. Recording stops by itself when you pause. The button shows **Transcribing…** for about 10 seconds on a laptop CPU, then your words appear in the report. You can also type the sentence, or use Hinglish such as *"Hanuman mandir ke saamne bada gaddha hai"*.
 3. Tap **Review and submit report →**. The button shows **Checking your report…** for a few seconds while the local model screens it. Then the app:
    - detects a **pothole** at **Hanuman Mandir** and notices the **injury** ("gir gaya")
@@ -78,7 +78,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 
 | Capability | How it works today |
 |---|---|
-| 🎙 **Speak your complaint** | The browser records with noise suppression and stops when you pause. The open-source **Whisper large-v3-turbo** model, running locally, transcribes Hindi, Hinglish, English, Tamil, Bengali or Marathi into the report. No audio leaves the machine. Until the model is ready, the browser's own speech recognition is used |
+| 🎙 **Speak your complaint** | The browser records with noise suppression and stops when you pause. The open-source **Whisper large-v3-turbo** model, running locally, detects the spoken language and transcribes Hindi, Hinglish, English, Tamil, Bengali or Marathi into the report. The detected language is shown before submission. No audio leaves the machine. Until the model is ready, choose a language for the browser speech fallback or type your report |
 | 🛡 **Screen out non-complaints** | A local AI model (Qwen3 4B on Ollama) checks whether the text describes a real civic problem, so greetings, tests and gibberish don't become tickets. If the model isn't available, the keyword rules decide |
 | 🧠 **Understand it** | A multilingual rule engine sorts the complaint into one of 8 categories (pothole, water, garbage, streetlight, power, drain, ration/pension, other). Its keywords cover English, Hinglish, Hindi and Marathi in Devanagari, Tamil and Bengali. Real complaints that no keyword covers go to the Municipal Helpdesk for a person to sort |
 | 📍 **Find the place from landmarks** | Matches spoken landmarks as whole words in Latin, Devanagari, Tamil or Bengali script, and tolerates spelling and transcription errors (*"hanumn mandr"*) |
@@ -132,7 +132,7 @@ flowchart LR
 
 **How a report is processed:**
 
-1. The resident speaks. The browser records with noise suppression and echo cancellation. It measures the background noise level in the first 0.4 seconds and stops 1.8 seconds after the speech ends. The clip goes to `POST /api/transcribe`, and the server passes it to the local Whisper service. Whisper transcribes in the chosen language, using voice-activity detection to skip noise and a short prompt of local landmark and civic words. The text fills the report for the resident to check.
+1. The resident speaks. The browser records with noise suppression and echo cancellation. It measures the background noise level in the first 0.4 seconds and stops 1.8 seconds after the speech ends. The clip goes to `POST /api/transcribe`, and the server passes it to the local Whisper service. By default Whisper detects the language automatically; a resident can optionally choose a language to force it. Whisper uses voice-activity detection to skip noise and a short prompt of local landmark and civic words. The transcript and detected language appear for the resident to check.
 2. `POST /api/tickets`, and the server:
    - normalises the text (`NFKC`, lowercase) and splits it into words in any script
    - scores it against each category's keyword list and picks the best match
@@ -149,7 +149,7 @@ flowchart LR
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Health check, screening-model status and speech-model status (`speechReady`) |
-| `POST` | `/api/transcribe?language=hi` | Speech to text. Body: the raw recording (webm, ogg, mp4 or wav, up to 15 MB). Returns `{text, language, seconds, model}`, or `503` while the speech model is loading |
+| `POST` | `/api/transcribe?language=auto` | Speech to text with automatic language detection. Set `language=hi` (or another supported code) to force a language. Body: raw recording (webm, ogg, mp4 or wav, up to 15 MB). Returns `{text, language, seconds, model}`, or `503` while the speech model is loading |
 | `GET` | `/api/tickets` | All tickets, call log and landmarks |
 | `POST` | `/api/tickets` | File a report. Body: `{description, landmark?, name?, language?, injury?}`. Returns `{ticket, duplicate, emergency, screenedBy}`, or `422` if it isn't a civic complaint |
 | `POST` | `/api/tickets/:id/status` | Officer update. Body: `{status, note?}` with status `New`, `Assigned`, `In progress`, `Resolved`, `Closed`, `Reopened` or `Escalated` |
@@ -229,7 +229,7 @@ All three rows use the current keyword engine. The two misses for large-v3-turbo
 - Map tiles load from OpenStreetMap's public servers, which is fine for a demo; a real deployment should use its own tile server or a tile provider.
 - Keyword coverage is strongest for Hindi and English; Tamil, Bengali and Marathi cover the common words for each issue type.
 - On a CPU, the local models take about 9 seconds to transcribe a recording and about 5 seconds to screen a report (longer the first time, while each model loads). A GPU makes both much faster.
-- Speech recognition uses the language picked on screen. If someone speaks Tamil with Hindi selected, Whisper writes the Tamil in Devanagari. Bengali recognition is the weakest of the five languages.
+- Whisper detects the spoken language by default. A manual language override can still help when audio is short or mixed-language. Bengali recognition is the weakest of the five languages.
 - Our accuracy figures come from synthetic voices; real residents in real streets will be harder.
 - The small model only decides whether text is a complaint. Categories come from the keyword rules, because the model often mislabelled them.
 
