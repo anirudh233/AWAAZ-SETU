@@ -6,6 +6,8 @@
 
 <sub>Real screenshots of the current build with demo data (the conversation was typed; speaking works the same way).</sub>
 
+📊 **Pitch deck:** [`docs/pitch-deck.pdf`](docs/pitch-deck.pdf) (editable source: [`docs/pitch-deck.html`](docs/pitch-deck.html))
+
 Today people report potholes, garbage, broken streetlights and water problems by typing into grievance portals such as CPGRAMS. Awaaz Setu lets them **say it instead**. A voice agent talks with them in Hindi, Hinglish, English, Tamil, Bengali or Marathi, works out what the problem is and exactly where it is anywhere in Varanasi, groups it with reports from neighbours, and sends it to the right department with a deadline. Then it **keeps following up**: it calls residents when the status changes, asks them by voice whether the repair really happened, reopens the complaint if it didn't, and offers an appeal when a deadline is missed.
 
 ---
@@ -23,7 +25,7 @@ Open **<http://localhost:3000>** in **Chrome or Edge** and allow microphone acce
 > **Browser support for voice:** Chrome and Edge work out of the box. Firefox has no built-in speech recognition, so it needs the optional `ai` profile below. In Brave and in browsers built into editors (such as Cursor's), the browser's speech recognition doesn't work, so use Chrome or Edge, or type: every step also works by typing or tapping the answer buttons.
 
 - **No `.env` file, no API keys, no paid services.** Everything runs on your machine.
-- **First start:** about 2 minutes to build. The page opens a few seconds after the containers start. The open-source models and voices (~625 MB) then download in the background and are ready about 1.5 minutes later; until then the agent uses its built-in keyword rules and the browser's own voice.
+- **First start:** about 2–3 minutes to build (measured: 163 s with base images cached). The page opens a few seconds after the containers start. The open-source models and voices (~625 MB) then download in the background and are ready about 1.5 minutes later; until then the agent uses its built-in keyword rules and the browser's own voice.
 - **Memory:** about 1.6 GB in total (app ~60 MB, models and voices ~1.5 GB).
 - **Reset demo ↻** (top right) clears the conversation and restores the seeded tickets.
 - To stop: `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the saved data and downloaded models.
@@ -118,7 +120,8 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | ⏱ **Deadlines and appeals** | Countdown on every open ticket. A missed deadline makes the phone ring with an appeal offer; a spoken "haan" escalates to a senior officer and generates an appeal letter with the timeline, evidence and recorded consent |
 | 🔎 **"Where's my complaint?" by voice** | Ask with a ticket number (spoken, typed, or in Devanagari digits) or just "my complaint": the agent reads the status, reporters and deadline, and offers an appeal if overdue |
 | 🧰 **Officer controls** | Filter **Active** / **All, incl. closed**; sort by priority, residents or latest report; due-time countdowns. Each ticket has **Assigned / In progress / Resolved**, a manual **Citizen says "not fixed"** (once resolved), **Generate appeal** / **View appeal letter**, and **CPGRAMS draft**. The call log lists every call and its outcome |
-| 🏛 **CPGRAMS mode** | For cities that aren't partners, drafts one combined complaint for a Common Service Centre operator to submit on the national portal |
+| 🏛 **Public report card** | The **🏛 Public** tab is open to everyone and updates live: open, overdue, fixed and escalated complaints by ward, residents affected, complaints by type, repairs confirmed by residents, false closures caught, and a map. No names, phone numbers or voice recordings are shown |
+| 📝 **CPGRAMS mode** | For cities that aren't partners, drafts one combined complaint for a Common Service Centre operator to submit on the national portal |
 
 ---
 
@@ -129,7 +132,7 @@ flowchart LR
     subgraph Browser["Browser"]
         MIC["🎙 Speech recognition<br/>(Chrome/Edge)"]
         CHAT["Chat with the agent<br/>chat.js"]
-        TTS["🔊 Device voices<br/>voice.js"]
+        TTS["🔊 Agent voice (voice.js)<br/>Piper audio, device voice fallback"]
         PHONE["📞 Resident's phone<br/>phone.js"]
         DESK["Officer desk + map<br/>live updates (SSE)"]
     end
@@ -141,7 +144,7 @@ flowchart LR
         WF["Tickets · grouping · priority<br/>calls · deadlines · appeals"]
     end
 
-    LM["local-models container<br/>Whisper base (language ID)<br/>multilingual-e5-small (meaning)"]
+    LM["local-models container<br/>Whisper base (language ID)<br/>multilingual-e5-small (meaning)<br/>Piper voices (speech, 5 languages)"]
     STT["stt container (optional, --profile ai)<br/>Whisper large-v3-turbo"]
     DB[("data/db.json<br/>Docker volume")]
 
@@ -153,6 +156,7 @@ flowchart LR
     AGT <--> GEO
     AGT --> WF --> DB
     AGT -- reply --> TTS
+    TTS -- "/api/speak" --> LM
     WF -- "calls" --> PHONE -- "/api/calls/:id/answer" --> WF
     DESK <--> WF
 ```
@@ -162,7 +166,7 @@ flowchart LR
 1. **Listen.** The browser transcribes each turn; the same audio is checked by Whisper base to identify the language, and the agent switches if needed.
 2. **Understand.** Keyword rules, then multilingual-e5-small, find the category; injury and emergency phrases are checked; questions and small talk are answered.
 3. **Locate.** `geo.js` searches the gazetteer by sound across scripts. One clear match is used; several, an area only, or nothing lead to a clarifying question and then the fallbacks above.
-4. **Confirm.** The agent reads the complaint back; "yes" files it, "no" asks what is wrong.
+4. **Confirm.** The agent reads the complaint back, spoken with the local Piper voice; "yes" files it, "no" asks what is wrong.
 5. **File.** Same problem within 150 m → joins that ticket; otherwise a new `AS-####` ticket with department, officer, deadline and an English summary for the officer (the citizen's own words are kept).
 6. **Follow up.** Officer status changes call residents in their language. *Resolved* triggers voice verification; a missed deadline triggers an appeal offer. Everything is recorded in the ticket history and the call log.
 
@@ -171,6 +175,7 @@ flowchart LR
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/api/chat` | One conversation turn. Body: `{sessionId?, event: "start" \| "message" \| "silence" \| "location" \| "locationFailed", text?, language?, knownTickets?, lat?, lng?}`. Returns `{sessionId, reply, language, step, options, slots, done, action?, ticket?, endReason?}` |
+| `POST` | `/api/speak` | The agent's voice: body `{text, lang}` returns `audio/wav` from the local Piper voice (recent sentences are cached) |
 | `POST` | `/api/detect-language` | Which of hi, en, ta, bn, mr is spoken in a recording. Body: raw audio |
 | `GET` | `/api/places?q=` | Search Varanasi places (gazetteer, then online fallback) |
 | `GET` | `/api/tickets` | All tickets, the call log and demo landmarks |
@@ -183,7 +188,7 @@ flowchart LR
 | `POST` | `/api/calls/:id/missed` | The resident didn't answer |
 | `POST` | `/api/demo/skip` | Demo time-skip: move every deadline `{days}` earlier |
 | `GET` | `/api/events` | Live update stream (Server-Sent Events) |
-| `GET` | `/api/health` | Status of the local models |
+| `GET` | `/api/health` | Status of the local models and which Piper voices are ready |
 | `POST` | `/api/reset` | Restore the demo data and end all conversations |
 | `POST` | `/api/transcribe` | Server-side speech-to-text (only with `--profile ai`) |
 
@@ -199,9 +204,13 @@ flowchart LR
 ├── gazetteer/
 │   └── varanasi.json    # ~3,000 named places + PIN-code areas from OpenStreetMap (ODbL)
 ├── tools/
-│   └── build_gazetteer.py  # Rebuilds the gazetteer from OpenStreetMap (Overpass + Nominatim)
+│   ├── build_gazetteer.py  # Rebuilds the gazetteer from OpenStreetMap (Overpass + Nominatim)
+│   └── render-deck.mjs     # Renders docs/pitch-deck.html to docs/pitch-deck.pdf with headless Chrome
+├── docs/
+│   ├── awaaz-setu.png   # The teaser image at the top of this README
+│   └── pitch-deck.pdf   # Pitch deck (source: pitch-deck.html)
 ├── public/
-│   ├── index.html       # Citizen screen + officer desk (single page)
+│   ├── index.html       # Citizen screen, officer desk and public report card (single page)
 │   ├── chat.js          # Voice chat: hands-free loop, barge-in, language detection, location sharing
 │   ├── phone.js         # The resident's phone: rings, speaks the call, listens for yes/no
 │   ├── voice.js         # The agent's voice: server (Piper) audio sentence by sentence, device voice as fallback
@@ -211,7 +220,7 @@ flowchart LR
 │   ├── nlu.py           # multilingual-e5-small via ONNX Runtime: nearest-example classification
 │   ├── nlu_examples.json # Example sentences per category and yes/no, in 5 languages + Hinglish
 │   ├── tts.py           # Piper text to speech: the agent's voice in 5 languages, cached
-│   └── Dockerfile       # python:3.11-slim + faster-whisper; models kept in a volume
+│   └── Dockerfile       # python:3.11-slim + faster-whisper + piper-tts; models and voices kept in a volume
 ├── Dockerfile           # node:20-slim, runs as the non-root node user
 ├── docker-compose.yml   # App on port 3000 + local-models; large Whisper behind the optional "ai" profile
 └── .env.example         # Optional settings (the app runs without a .env)
@@ -224,6 +233,8 @@ flowchart LR
 | `PORT` | `3000` | Port the server listens on |
 | `NLU_URL` / `LID_URL` | `http://local-models:8000` (set by Docker Compose) | Understanding model and language detection. Leave empty to use keyword rules and the transcript only |
 | `NLU_MIN_SCORE` / `NLU_MIN_MARGIN` | `0.7` / `0.01` | How sure the understanding model must be for its label to be used |
+| `TTS_URL` | `http://local-models:8000` (set by Docker Compose) | The Piper voice. Leave empty to use only the device's voices |
+| `TTS` / `TTS_LENGTH_SCALE` | `on` / `1.15` | Turn Piper off in the models container; speaking pace (above 1 is slower) |
 | `WHISPER_LID_MODEL` | `base` | Language-detection model (`tiny`, `base`, `small`) |
 | `ONLINE_GEOCODER` | on | Set to `0` to never send place descriptions to OpenStreetMap's online search |
 | `STT_URL` / `WHISPER_MODEL` | `http://stt:8000` / `large-v3-turbo` | Optional server-side transcription (`--profile ai`); `small` suits low-memory machines |
@@ -235,7 +246,7 @@ flowchart LR
 | Dependency | Used for | Cost | If it becomes unavailable |
 |---|---|---|---|
 | Browser speech recognition (Chrome/Edge) | Speech to text | Free, no key | In Firefox, the optional local Whisper (`--profile ai`) transcribes instead. Residents can always type or tap answers |
-| Browser `speechSynthesis` | The agent's voice | Free, on the device | Every reply is also shown on screen |
+| Piper text to speech (open source) and its voices | The agent's voice in all five languages | Free, local, ~0.3–0.8 s per sentence | The device's own voices (`speechSynthesis`) take over; every reply is also shown on screen |
 | Whisper base (open-weight, MIT) | Detecting the spoken language | Free, local, ~250 MB RAM | The language comes from the transcript and the picker |
 | multilingual-e5-small (open-weight, MIT), ONNX Runtime | Understanding complaints no keyword covers; yes/no backup | Free, local, ~10 ms per sentence | Keyword rules decide alone; unclear complaints get numbered options |
 | OpenStreetMap data (ODbL), bundled gazetteer | Finding places | Free, offline | Not a runtime dependency |
@@ -276,7 +287,7 @@ This is why live conversation uses the browser's fast recogniser, with large-v3-
 - **Calls are simulated** in the browser (the phone panel) and the call log; no real phone calls, SMS or WhatsApp messages are sent.
 - The agent's replies are **scripted**, not generated: reliable and instant in five languages, but it won't chat about unrelated topics.
 - Voice input works in Chrome and Edge (their speech recognition needs an internet connection). Firefox needs the optional `ai` profile. In Brave and editor-built-in browsers such as Cursor's, the browser's recogniser fails and the agent asks you to type instead.
-- Many devices have no Tamil, Bengali or Marathi voice for the agent's replies; those are shown as text (Edge's online voices cover all five).
+- Piper has no Indian-English voice, so English replies use a British voice, and the Bengali voice is from Bangladesh. Until the voices finish downloading on first start, the device's own voices are used, and many devices have none for Tamil, Bengali or Marathi (those replies are then shown as text).
 - Language detection and accuracy figures come from synthetic voices and sentences we wrote; real residents in noisy streets will be harder.
 - OpenStreetMap is thin on small galis and some well-known areas (e.g. Maidagin). Those fall back to the area, GPS, a map tap or an officer call-back.
 - Browsers only share GPS location on `localhost` or HTTPS; elsewhere the agent falls back to the map.
@@ -307,4 +318,4 @@ This is why live conversation uses the browser's fast recogniser, with large-v3-
 
 ---
 
-<sub>Map data © OpenStreetMap contributors (ODbL). Leaflet © Vladimir Agafonkin (BSD). Whisper © OpenAI (MIT). multilingual-e5-small © Microsoft (MIT).</sub>
+<sub>Map data © OpenStreetMap contributors (ODbL). Leaflet © Vladimir Agafonkin (BSD). Whisper © OpenAI (MIT). multilingual-e5-small © Microsoft (MIT). Piper text to speech (piper-tts, GPL-3.0-or-later); each Piper voice is licensed by its authors (see its model card).</sub>
