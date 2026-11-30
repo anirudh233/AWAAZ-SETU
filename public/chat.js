@@ -122,7 +122,8 @@
     const epoch = chat.epoch; // a reply that arrives after "Reset demo" is dropped
     chat.busy = true; setStatus('thinking'); showTyping(true); renderOptions([]);
     try {
-      const data = await api('/api/chat', { method: 'POST', body: JSON.stringify({ sessionId: chat.sessionId, language: selectedLanguage(), ...payload }) });
+      const knownTickets = loadMine().map(r => r.ticketId);
+      const data = await api('/api/chat', { method: 'POST', body: JSON.stringify({ sessionId: chat.sessionId, language: selectedLanguage(), knownTickets, ...payload }) });
       if (epoch !== chat.epoch) return;
       showTyping(false);
       await agentTurn(data);
@@ -178,11 +179,28 @@
     callAgent({ event: 'start' });
   }
 
+  // Tickets this browser filed (ticket + reporter id + language): the phone rings for their
+  // updates, and "what about my complaint?" needs no ticket number.
+  const MY_KEY = 'awaazMyReports';
+  function loadMine() { try { return JSON.parse(localStorage.getItem(MY_KEY) || '[]'); } catch { return []; } }
+  function saveMine(list) { try { localStorage.setItem(MY_KEY, JSON.stringify(list.slice(-20))); } catch { /* private mode: calls just won't ring */ } }
+  window.awaazMyReports = loadMine;
+
   function showOutcome(data) {
     const t = data.ticket;
+    if (data.endReason === 'status' || data.endReason === 'appeal') {
+      // A status question (or an appeal by voice): show the ticket, don't file anything.
+      if (!t) return;
+      state.selected = t.id;
+      $('result').innerHTML = `<b>${esc(t.id)} · ${esc(t.status)}</b><br>${esc(CATEGORY[t.category] || t.category)} · ${esc(t.landmark)} · ${t.reporters.length} resident${t.reporters.length > 1 ? 's' : ''} · due ${new Date(t.deadline).toLocaleDateString()}`;
+      $('result').classList.add('show'); showReportOnMap(t); refresh();
+      return;
+    }
     if (!t) { $('result').innerHTML = '<b>No ticket filed.</b> We will call you back.'; $('result').classList.add('show'); return; }
     state.selected = t.id;
     const all = data.tickets?.length ? data.tickets : [t];
+    // The newest reporter on each ticket is this citizen.
+    saveMine([...loadMine(), ...all.map(x => ({ ticketId: x.id, reporterId: x.reporters.at(-1)?.id, lang: data.language }))]);
     const lines = all.length > 1 ? [
       `<b>${all.length} tickets registered</b>`,
       ...all.map(x => `${esc(x.id)} · ${esc(CATEGORY[x.category] || x.category)} → ${esc(x.department)} · ${x.reporters.length} resident${x.reporters.length > 1 ? 's' : ''}`)
@@ -422,7 +440,10 @@
     $('detectedLang').textContent = picked === 'auto' ? 'Detecting automatically' : `Starting in ${NAMES[picked]}, auto-detect on`;
   });
   // "Reset demo": stop talking and listening, forget the conversation, back to the start screen.
+  // An incoming call takes over: stop talking and listening in the chat.
+  window.awaazPauseChat = () => { window.AwaazVoice?.stop(); stopListening(true); chat.handsFree = false; if (!chat.busy) setStatus('paused'); };
   window.awaazResetChat = () => {
+    saveMine([]); window.awaazPhone?.reset();
     chat.epoch = (chat.epoch || 0) + 1;
     window.AwaazVoice?.stop(); stopListening(true); releaseMic(); clearInterim(); showTyping(false);
     reset();

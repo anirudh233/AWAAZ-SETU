@@ -14,7 +14,8 @@
 // yes/no word lists; the read-back step lets the citizen correct any wrong guess.
 
 const crypto = require('node:crypto');
-const { LINES, CATEGORY_PHRASE, CATEGORY_CHIP, PLACE_NAME, YES_NO_CHIP, OTHER_PLACE_CHIP, CORRECTION_CHIP, LOCATION_CHIPS, NO_LANDMARK_CHIP } = require('./agent-lines');
+const { CALL_LINES, STATUS_NAME } = require('./call-lines');
+const { LINES: AGENT_LINES, CATEGORY_PHRASE, CATEGORY_CHIP, PLACE_NAME, YES_NO_CHIP, OTHER_PLACE_CHIP, CORRECTION_CHIP, LOCATION_CHIPS, NO_LANDMARK_CHIP } = require('./agent-lines');
 
 const SUPPORTED = ['hi', 'en', 'ta', 'bn', 'mr'];
 const CATEGORY_ORDER = ['pothole', 'water', 'garbage', 'streetlight', 'power', 'drain', 'ration'];
@@ -49,8 +50,13 @@ function detectLanguage(text, hint) {
 
 const YES = new Set(['haan', 'han', 'haa', 'haanji', 'ji', 'jee', 'sahi', 'theek', 'thik', 'yes', 'yeah', 'yep', 'correct', 'right', 'ok', 'okay', 'bilkul', 'हाँ', 'हां', 'जी', 'सही', 'ठीक', 'बिल्कुल', 'बिलकुल', 'होय', 'हो', 'बरोबर', 'ஆம்', 'ஆமாம்', 'ஆமா', 'சரி', 'হ্যাঁ', 'হাঁ', 'হ্যা', 'ঠিক']);
 const NO = new Set(['na', 'naa', 'nahi', 'nahin', 'nai', 'nhi', 'galat', 'no', 'nope', 'wrong', 'incorrect', 'नहीं', 'नही', 'ना', 'गलत', 'ग़लत', 'नाही', 'चूक', 'இல்லை', 'தவறு', 'না', 'ভুল', 'নাহ']);
+// "Pata nahi" (don't know) / "samajh nahi aaya" contain "nahi" but are not a "no".
+const UNSURE_PHRASES = ['pata nahi', 'nahi pata', 'pata nahin', 'malum nahi', 'maloom nahi', 'samajh nahi', 'samjha nahi', 'dont know', "don't know", 'do not know', 'not sure', 'no idea',
+  'पता नहीं', 'नहीं पता', 'मालूम नहीं', 'समझ नहीं', 'தெரியாது', 'புரியவில்லை', 'জানি না', 'বুঝিনি', 'माहित नाही', 'समजले नाही'];
+const isUnsure = text => { const lower = String(text || '').toLowerCase().normalize('NFKC'); return UNSURE_PHRASES.some(p => lower.includes(p)); };
 // "No" words win, so "theek nahi" (not okay) and "nahi ji" read as no.
 function yesNo(text) {
+  if (isUnsure(text)) return null;
   const tokens = words(text);
   if (tokens.some(w => NO.has(w))) return 'no';
   if (tokens.some(w => YES.has(w))) return 'yes';
@@ -111,16 +117,30 @@ const MAP_TERMS = ['on the map', 'on map', 'mark on map', 'show on map', 'map pe
 const ROUGH_LOCATION_M = 1000;
 const VARANASI_CENTRE = { lat: 25.3176, lng: 82.9739 }, VARANASI_RADIUS_M = 25000;
 
+const LINES = { ...AGENT_LINES, ...CALL_LINES };
+const LOCALES = { hi: 'hi-IN', en: 'en-IN', ta: 'ta-IN', bn: 'bn-IN', mr: 'mr-IN' };
+// "AS-1001 ka kya hua?", "what's the status of my complaint?": the citizen wants an update.
+const STATUS_TERMS = ['status', 'update', 'progress', 'track', 'kya hua', 'kya hal', 'kahan tak', 'kab tak', 'kab hoga', 'kab theek', 'abhi tak', 'what happened', 'where is my', 'my complaint', 'my ticket',
+  'meri shikayat', 'mera ticket', 'meri complaint', 'स्थिति', 'स्टेटस', 'क्या हुआ', 'कहाँ तक', 'कब तक', 'अपडेट', 'मेरी शिकायत', 'अभी तक', 'நிலை', 'என்ன ஆனது', 'அப்டேட்', 'অবস্থা', 'কী হল', 'আপডেট', 'स्थिती', 'काय झाले'];
+const OPEN_STATUSES = ['New', 'Assigned', 'In progress', 'Reopened'];
+// A ticket number in speech: "AS 1001", "ए एस 1001", "१००१" (Devanagari and Bengali digits too).
+function ticketIdIn(text) {
+  const t = String(text).replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d)).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+  const m = t.match(/(?<!\d)(\d{4})(?!\d)/);
+  return m ? `AS-${m[1]}` : null;
+}
+const overdueDays = t => Math.ceil((Date.now() - new Date(t.deadline)) / 86400000);
+
 function fill(template, values) { return template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''); }
 
 module.exports = function createAgent(deps) {
-  const { classify, classifyAll, geo, matchesAny, injuryTerms, emergencyTerms, fileReport, logCall, modelCategory, modelYesNo } = deps;
+  const { classify, classifyAll, geo, matchesAny, injuryTerms, emergencyTerms, fileReport, logCall, modelCategory, modelYesNo, getTicket, appeal } = deps;
   // Conversation words are never place names: "aap" (you) is also a shop in OpenStreetMap.
   geo.addStopWords([...HINGLISH_WORDS, ...ENGLISH_WORDS, ...YES, ...NO, ...HELP_TERMS, ...ABOUT_TERMS, ...GREETING_TERMS, ...THANKS_TERMS, ...SKIP_PLACE_TERMS, ...MARATHI_WORDS, ...SHARE_LOCATION_TERMS, ...MAP_TERMS].map(w => w.replace(/\*$/, '')));
   // Word lists first (instant, precise); the model only for answers they don't cover.
   async function answerOf(text) {
     const answer = yesNo(text);
-    if (answer || !modelYesNo || words(text).length < 2) return answer;
+    if (answer || !modelYesNo || words(text).length < 2 || isUnsure(text)) return answer;
     return modelYesNo(text).catch(() => null);
   }
   const sessions = new Map();
@@ -311,7 +331,7 @@ module.exports = function createAgent(deps) {
     const transcript = userText(s);
     const results = (categories(s).length ? categories(s) : ['other']).map(category => fileReport({
       category, place: s.place, injury: Boolean(s.injury), emergency: s.emergency,
-      language: s.lang, transcript, needsReview, address: s.addressText.join(' | ')
+      language: s.lang, transcript, needsReview, address: s.addressText.join(' | '), channel: 'voice'
     }));
     const { ticket, duplicate } = results[0];
     Object.assign(s, { done: true, step: 'done', ticket, tickets: results.map(r => r.ticket), duplicate, endReason });
@@ -375,7 +395,57 @@ module.exports = function createAgent(deps) {
     return ask(s, step, prefix, 'again');
   }
 
+  // ---------- "Where is my complaint?" ----------
+  const ticketPlace = (s, t) => t.landmark === 'Location needs review' ? t.ward : (t.locationPrecision === 'area' ? t.ward : placeName(s, { name: t.landmark, area: t.ward }));
+  function statusReply(s, id) {
+    const t = id && getTicket(id);
+    if (!t) {
+      const tries = s.retries.statusId = (s.retries.statusId || 0) + 1;
+      s.step = 'statusId';
+      if (tries > 2) { Object.assign(s, { done: true, step: 'done', endReason: 'status' }); return reply(s, line(s, 'statusEnd')); }
+      return reply(s, id ? line(s, 'ticketNotFound', { id }) : line(s, 'askTicketId'), (s.knownTickets || []).slice(-3).map(k => ({ label: k, value: k })));
+    }
+    const date = new Date(t.deadline).toLocaleDateString(LOCALES[s.lang] || 'en-IN', { day: 'numeric', month: 'long' });
+    const report = line(s, 'statusReport', { id: t.id, cat: catPhrase(s, t.category), place: ticketPlace(s, t), status: (STATUS_NAME[t.status] || STATUS_NAME.New)[s.lang], count: t.reporters.length, date });
+    s.ticket = t;
+    const late = overdueDays(t);
+    if (late > 0 && OPEN_STATUSES.includes(t.status)) {
+      // Deadline missed: offer the appeal right here, by voice.
+      s.step = 'appealConsent'; s.appealTicket = t.id;
+      return reply(s, `${report} ${line(s, 'statusOverdue', { days: late })}`, chips(YES_NO_CHIP[s.lang]));
+    }
+    Object.assign(s, { done: true, step: 'done', endReason: 'status' });
+    return reply(s, `${report} ${line(s, 'statusEnd')}`);
+  }
+  async function onAppealConsent(s, text) {
+    const answer = await answerOf(text);
+    const t = getTicket(s.appealTicket);
+    if (answer === 'yes' && t) {
+      appeal(t, text, s.lang);
+      Object.assign(s, { done: true, step: 'done', endReason: 'appeal', ticket: getTicket(t.id) });
+      return reply(s, line(s, 'appealDone', { id: t.id }));
+    }
+    if (answer === 'no' || (s.retries.appeal = (s.retries.appeal || 0) + 1) > 1) {
+      Object.assign(s, { done: true, step: 'done', endReason: 'status' });
+      return reply(s, line(s, 'appealDeclined'));
+    }
+    return reply(s, `${line(s, 'yesNoOnly')} ${line(s, 'statusOverdue', { days: overdueDays(t) })}`, chips(YES_NO_CHIP[s.lang]));
+  }
+  // A status question: a ticket number with "status"-like words (or nothing else), or "my
+  // complaint" words from a citizen who has filed before in this browser.
+  function statusIntent(s, text) {
+    const id = ticketIdIn(text);
+    const asks = matchesAny(text, STATUS_TERMS);
+    if (s.step === 'statusId') return { id };
+    if (id && getTicket(id) && (asks || classify(text) === 'other')) return { id };
+    if (asks && classify(text) === 'other' && ['complaint', 'category'].includes(s.step)) return { id: id || (s.knownTickets || []).at(-1) || null };
+    return null;
+  }
+
   async function onMessage(s, text, confidence) {
+    if (s.step === 'appealConsent') return onAppealConsent(s, text);
+    const status = statusIntent(s, text);
+    if (status) return statusReply(s, status.id);
     const step = s.step;
     const found = await extract(s, text);
     let prefix = '';
@@ -512,6 +582,8 @@ module.exports = function createAgent(deps) {
       if (event === 'start') return reply(s, line(s, 'greet'));
     }
     s.touched = Date.now();
+    // Tickets this browser has filed, so "what about my complaint?" needs no number.
+    if (Array.isArray(body.knownTickets)) s.knownTickets = body.knownTickets.filter(k => /^AS-\d+$/.test(k)).slice(-10);
     if (s.done) return reply(s, s.turns.at(-1)?.text || '');
     if (event === 'location' && Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng))) {
       // Shared GPS location or a pin dropped on the map: name it after the nearest landmark/road.
@@ -548,5 +620,11 @@ module.exports = function createAgent(deps) {
     return onMessage(s, text, typeof body.confidence === 'number' ? body.confidence : undefined);
   }
 
-  return { handle, reset: () => sessions.clear(), detectLanguage, yesNo, pickNumber };
+  // Call scripts for the server: a line in the resident's language, filled in for a ticket.
+  function scriptFor(t, key, lang) {
+    const s = { lang: LINES[key][lang] ? lang : 'hi' };
+    return line(s, key, { id: t.id, cat: catPhrase(s, t.category), place: ticketPlace(s, t) });
+  }
+
+  return { handle, reset: () => sessions.clear(), scriptFor, detectLanguage, yesNo, isUnsure, pickNumber };
 };

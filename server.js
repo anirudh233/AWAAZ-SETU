@@ -295,18 +295,62 @@ async function getLanguageIdStatus() {
   }
 }
 function readBody(req) { return new Promise((resolve, reject) => { let raw = ''; req.on('data', chunk => { raw += chunk; if (raw.length > 1e6) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(JSON.parse(raw || '{}')); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
-function sendUpdate(ticket, message, result = 'Simulated answer') {
-  const call = { id: `CALL-${Date.now()}`, ticketId: ticket.id, direction: 'outbound', language: 'hi/en', script: message, result, reply: result === 'Simulated answer' ? 'No' : '', at: now() };
-  db.calls.unshift(call); return call;
+// ---------- Following up: calls to residents ----------
+// Every status change calls the residents who reported, in their own language. Residents who
+// reported through the voice agent get a "ringing" call that their screen answers (yes/no by
+// voice for verification and appeals). Seeded demo residents get one summary log line.
+const CALL_SCRIPT = { Assigned: 'callAssigned', 'In progress': 'callInProgress', Resolved: 'callVerify', Reopened: 'callReopened', Escalated: 'callEscalated', Closed: 'callClosed', appeal: 'callAppealOffer' };
+const CALL_KIND = { Resolved: 'verify', appeal: 'appeal' };
+let callSeq = 0;
+const callId = () => `CALL-${Date.now().toString(36)}-${(callSeq++).toString(36)}`;
+function callResidents(ticket, reason) {
+  const key = CALL_SCRIPT[reason];
+  if (!key) return;
+  const kind = CALL_KIND[reason] || 'update';
+  // A newer call replaces any still-unanswered one for the same ticket.
+  for (const c of db.calls) if (c.ticketId === ticket.id && c.status === 'ringing') Object.assign(c, { status: 'superseded', result: 'Replaced by a newer update' });
+  const voice = ticket.reporters.filter(r => r.channel === 'voice');
+  for (const r of voice) {
+    db.calls.unshift({ id: callId(), ticketId: ticket.id, reporterId: r.id, direction: 'outbound', kind, reason, language: r.language, script: agent.scriptFor(ticket, key, r.language), status: 'ringing', result: 'Ringing', reply: '', at: now() });
+  }
+  const others = ticket.reporters.length - voice.length;
+  if (others > 0) {
+    const langs = [...new Set(ticket.reporters.filter(r => r.channel !== 'voice').map(r => r.language))];
+    db.calls.unshift({ id: callId(), ticketId: ticket.id, direction: 'outbound', kind, reason, language: langs.join('/'), script: agent.scriptFor(ticket, key, 'en'), status: 'sent', result: `Automated voice call to ${others} resident${others > 1 ? 's' : ''} (${langs.join(', ')})`, reply: '', at: now() });
+  }
+  db.calls = db.calls.slice(0, 300);
 }
+// Escalate with the citizen's spoken consent, and keep it as evidence in the appeal letter.
+function fileAppeal(ticket, consentText, language) {
+  ticket.status = 'Escalated';
+  ticket.appealConsent = { text: consentText, language, at: now() };
+  addHistory(ticket, `Appeal filed with the resident's consent by voice: "${String(consentText).slice(0, 120)}"`, 'Citizen');
+  ticket.appealLetter = draftAppeal(ticket);
+  callResidents(ticket, 'Escalated');
+  saveDb(db);
+  return ticket;
+}
+// Deadlines: an open ticket past its deadline gets one appeal-offer call to its residents.
+const OPEN_STATUSES = ['New', 'Assigned', 'In progress', 'Reopened'];
+function checkDeadlines() {
+  let changed = false;
+  for (const t of db.tickets) {
+    if (!OPEN_STATUSES.includes(t.status) || t.appealOffered || new Date(t.deadline) > Date.now()) continue;
+    t.appealOffered = true; changed = true;
+    addHistory(t, 'Deadline missed: residents called and offered an appeal', 'System');
+    callResidents(t, 'appeal');
+  }
+  if (changed) saveDb(db);
+}
+setInterval(checkDeadlines, 10000).unref();
 // Files a report: joins an open ticket for the same problem at the same landmark, or opens a new
 // one routed to the right department with a deadline. Used by the form API and the voice agent.
 // Reports of the same problem within this distance are one issue (water and power cuts affect a
 // wider area). Area-only locations are too rough to group: they stay separate for the officer.
 const GROUP_RADIUS_M = { water: 300, power: 300 };
 const precise = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && !['area', 'none'].includes(p.precision || p.locationPrecision);
-function fileReport({ category, place, injury, emergency, language, transcript, name, description, needsReview, address }) {
-  const reporter = { id: `R-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name || 'Resident', language: language || 'hi', transcript, address: address || '', createdAt: now() };
+function fileReport({ category, place, injury, emergency, language, transcript, name, description, needsReview, address, channel }) {
+  const reporter = { id: `R-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name || 'Resident', language: language || 'hi', transcript, address: address || '', channel: channel || 'form', createdAt: now() };
   const radius = GROUP_RADIUS_M[category] || 150;
   const duplicate = precise(place) && db.tickets
     .filter(t => t.category === category && t.status !== 'Closed' && precise(t) && geo.metres(t, place) <= radius)
@@ -343,10 +387,14 @@ geo.configure({
   stopWords: [...categoryTerms.flatMap(([, terms]) => terms), ...injuryTerms, ...emergencyTerms].map(t => t.replace(/\*$/, ''))
 });
 
-const agent = createAgent({ classify, classifyAll, geo, matchesAny, injuryTerms, emergencyTerms, fileReport, logCall, modelCategory: nluCategory, modelYesNo: nluYesNo });
+const agent = createAgent({ classify, classifyAll, geo, matchesAny, injuryTerms, emergencyTerms, fileReport, logCall, modelCategory: nluCategory, modelYesNo: nluYesNo,
+  getTicket: id => db.tickets.find(t => t.id === id) || null, appeal: fileAppeal });
 
 function draftAppeal(ticket) {
-  return `To: ${ticket.ward} ${ticket.department} Senior Officer\nSubject: Appeal for unresolved civic complaint ${ticket.id}\n\nResidents report ${ticket.category} near ${ticket.landmark}, ${ticket.ward}. First reported: ${new Date(ticket.createdAt).toLocaleDateString()}. Reporters: ${ticket.reporters.length}. Injury reported: ${ticket.injury ? 'Yes' : 'No'}. Current status: ${ticket.status}. Deadline: ${new Date(ticket.deadline).toLocaleDateString()}.\n\nTimeline:\n${ticket.history.map(h => `- ${new Date(h.at).toLocaleString()}: ${h.event} (${h.actor})`).join('\n')}\n\nCitizen consent for escalation: recorded in this prototype.`;
+  const late = Math.ceil((Date.now() - new Date(ticket.deadline)) / 86400000);
+  const evidence = (ticket.evidence || []).map(e => `- ${new Date(e.at).toLocaleString('en-IN')}: resident said (${e.language}) "${e.text}"`).join('\n');
+  const consent = ticket.appealConsent ? `The resident agreed to this appeal by voice on ${new Date(ticket.appealConsent.at).toLocaleString('en-IN')} (${ticket.appealConsent.language}): "${ticket.appealConsent.text}".` : 'Resident consent: to be recorded.';
+  return `To: Senior Officer, ${ticket.department}, ${ticket.ward}\nSubject: Appeal for unresolved civic complaint ${ticket.id}\n\n${ticket.reporters.length} residents report ${labelFor(ticket.category).toLowerCase()} near ${ticket.landmark}, ${ticket.ward}. First reported: ${new Date(ticket.createdAt).toLocaleDateString('en-IN')}. Injury reported: ${ticket.injury ? 'Yes' : 'No'}. Deadline: ${new Date(ticket.deadline).toLocaleDateString('en-IN')}${late > 0 ? ` (missed by ${late} day${late > 1 ? 's' : ''})` : ''}. Current status: ${ticket.status}.\n\nTimeline:\n${ticket.history.map(h => `- ${new Date(h.at).toLocaleString('en-IN')}: ${h.event} (${h.actor})`).join('\n')}${evidence ? `\n\nResidents' verification replies (evidence):\n${evidence}` : ''}\n\n${consent}`;
 }
 
 async function route(req, res) {
@@ -435,6 +483,65 @@ async function route(req, res) {
     const body = await readBody(req);
     return json(res, 200, await agent.handle(body));
   }
+  const callMatch = url.pathname.match(/^\/api\/calls\/(CALL-[\w-]+)\/(answer|missed)$/);
+  if (callMatch && req.method === 'POST') {
+    // The resident's screen answered (or ignored) a call. Verification and appeal calls need a
+    // spoken yes/no; update calls just need to be heard.
+    const call = db.calls.find(c => c.id === callMatch[1]);
+    if (!call) return json(res, 404, { error: 'Call not found' });
+    const ticket = db.tickets.find(t => t.id === call.ticketId);
+    const body = await readBody(req), lang = call.language;
+    const say = key => agent.scriptFor(ticket, key, lang);
+    if (callMatch[2] === 'missed') {
+      Object.assign(call, { status: 'missed', result: 'No answer: WhatsApp voice note sent (simulated)' });
+      saveDb(db); return json(res, 200, { ok: true });
+    }
+    if (call.status !== 'ringing' && call.status !== 'answered') return json(res, 409, { error: 'This call has ended.', reply: say('callOk'), done: true, language: lang });
+    if (call.kind === 'update') {
+      Object.assign(call, { status: 'completed', result: 'Heard the update' });
+      saveDb(db); return json(res, 200, { reply: say('callOk'), done: true, language: lang });
+    }
+    const text = String(body.text || '').trim().slice(0, 500);
+    // "Pata nahi" (don't know) is not a "no": ask again rather than reopen the ticket.
+    const answer = agent.yesNo(text) || (text && !agent.isUnsure(text) ? await nluYesNo(text) : null);
+    if (!answer) {
+      call.tries = (call.tries || 0) + 1; call.status = 'answered';
+      if (call.tries >= 2) { Object.assign(call, { status: 'completed', result: 'No clear answer: staff will follow up', reply: text }); saveDb(db); return json(res, 200, { reply: say('callOk'), done: true, language: lang }); }
+      saveDb(db); return json(res, 200, { reply: say('yesNoOnly'), done: false, language: lang });
+    }
+    Object.assign(call, { status: 'completed', reply: text || answer });
+    if (call.kind === 'verify') {
+      if (ticket.status !== 'Resolved') { call.result = `Answered "${answer}" (ticket already ${ticket.status})`; saveDb(db); return json(res, 200, { reply: say('callOk'), done: true, language: lang }); }
+      for (const c of db.calls) if (c !== call && c.ticketId === ticket.id && c.status === 'ringing') Object.assign(c, { status: 'superseded', result: 'Answered by another resident' });
+      if (answer === 'yes') {
+        ticket.status = 'Closed'; call.result = 'Confirmed fixed: ticket closed';
+        addHistory(ticket, `Resident confirmed the repair by phone: "${call.reply}"`, 'Citizen');
+        saveDb(db); return json(res, 200, { reply: say('callThanksFixed'), done: true, language: lang, ticket });
+      }
+      // "Not fixed": reopen, keep the resident's words as evidence, and restart the deadline check.
+      ticket.status = 'Reopened'; ticket.appealOffered = false; call.result = 'Not fixed: ticket reopened';
+      (ticket.evidence = ticket.evidence || []).push({ text: call.reply, language: lang, at: now(), reporterId: call.reporterId });
+      addHistory(ticket, `Resident says it is NOT fixed (voice reply: "${call.reply}"); ticket reopened`, 'Citizen');
+      saveDb(db); return json(res, 200, { reply: say('callNotFixed'), done: true, language: lang, ticket });
+    }
+    if (call.kind === 'appeal') {
+      if (answer === 'yes' && ticket.status !== 'Escalated') {
+        call.result = 'Agreed to appeal: escalated';
+        fileAppeal(ticket, call.reply, lang);
+        return json(res, 200, { reply: say('appealDone'), done: true, language: lang, ticket });
+      }
+      call.result = answer === 'yes' ? 'Agreed (already escalated)' : 'Declined the appeal';
+      saveDb(db); return json(res, 200, { reply: say(answer === 'yes' ? 'appealDone' : 'appealDeclined'), done: true, language: lang });
+    }
+    saveDb(db); return json(res, 200, { reply: say('callOk'), done: true, language: lang });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/demo/skip') {
+    // Demo time travel: move every deadline N days earlier, so a missed deadline can be shown.
+    const days = Math.min(Math.max(Number((await readBody(req)).days) || 3, 1), 30);
+    for (const t of db.tickets) t.deadline = new Date(new Date(t.deadline).getTime() - days * 86400000).toISOString();
+    saveDb(db); checkDeadlines();
+    return json(res, 200, { ok: true, days });
+  }
   const match = url.pathname.match(/^\/api\/tickets\/(AS-\d+)\/(status|verify|appeal|cpgrams)$/);
   if (match && req.method === 'POST') {
     const ticket = db.tickets.find(t => t.id === match[1]); if (!ticket) return json(res, 404, { error: 'Ticket not found' });
@@ -443,8 +550,9 @@ async function route(req, res) {
       const allowed = ['New', 'Assigned', 'In progress', 'Resolved', 'Closed', 'Reopened', 'Escalated'];
       if (!allowed.includes(body.status)) return json(res, 400, { error: 'Unknown status' });
       ticket.status = body.status; addHistory(ticket, `Status changed to ${body.status}${body.note ? ` — ${body.note}` : ''}`, 'Ward officer');
-      sendUpdate(ticket, body.note || `Your complaint is now ${body.status}`);
-      if (body.status === 'Resolved') ticket.status = 'Resolved';
+      // A reopened ticket gets a fresh deadline check; then everyone who reported gets a call.
+      if (body.status === 'Reopened' || body.status === 'In progress') ticket.appealOffered = false;
+      callResidents(ticket, body.status);
     }
     if (action === 'verify') {
       // Residents verify a repair, so there must be a claimed repair to check.
@@ -452,11 +560,12 @@ async function route(req, res) {
       if (!['yes', 'no'].includes(body.answer)) return json(res, 400, { error: 'Answer must be "yes" or "no".' });
       const yes = body.answer === 'yes'; ticket.status = yes ? 'Closed' : 'Reopened';
       addHistory(ticket, yes ? 'Citizen verified the repair' : 'Citizen reported issue is not fixed; ticket reopened', 'Citizen');
-      sendUpdate(ticket, yes ? 'Thank you for verifying the repair' : 'Issue not fixed; officer notified');
+      for (const c of db.calls) if (c.ticketId === ticket.id && c.status === 'ringing') Object.assign(c, { status: 'superseded', result: 'Answered by another resident' });
     }
     if (action === 'appeal') {
-      ticket.status = 'Escalated'; addHistory(ticket, 'Appeal generated and escalated to senior officer', 'Citizen');
-      saveDb(db); return json(res, 200, { ticket, calls: db.calls, appeal: draftAppeal(ticket) });
+      if (ticket.status !== 'Escalated') { ticket.status = 'Escalated'; addHistory(ticket, 'Appeal generated and escalated to senior officer', 'Ward officer'); callResidents(ticket, 'Escalated'); }
+      ticket.appealLetter = draftAppeal(ticket);
+      saveDb(db); return json(res, 200, { ticket, calls: db.calls, appeal: ticket.appealLetter });
     }
     if (action === 'cpgrams') return json(res, 200, { draft: `${ticket.reporters.length} residents of ${ticket.ward} report ${ticket.category} near ${ticket.landmark}; ${ticket.injury ? 'injury reported; ' : ''}first reported ${new Date(ticket.createdAt).toLocaleDateString()}; status ${ticket.status}. An operator must complete OTP and CAPTCHA before submission.` });
     saveDb(db); return json(res, 200, { ticket, calls: db.calls });
