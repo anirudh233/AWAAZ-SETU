@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 const createAgent = require('./agent');
+const geo = require('./geo');
 
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = __dirname;
@@ -70,7 +71,7 @@ function seed() {
       const place = landmarks.find(x => x.name === landmark);
       const dept = departments[category];
       const reporters = Array.from({ length: count }, (_, n) => ({ id: `${id}-R${n + 1}`, name: n === 0 ? 'Demo resident' : `Resident ${n + 1}`, language: n % 2 ? 'hi' : 'en', transcript: n === 0 ? description : 'Similar issue reported by resident', createdAt: created }));
-      return { id, category, description, landmark, ward: place.ward, lat: place.lat, lng: place.lng, reporters, injury, priority, status: i === 0 ? 'Assigned' : 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: created, history: [{ event: 'Ticket created from demo data', actor: 'System', at: created }], emergency: false };
+      return { id, category, description, landmark, ward: place.ward, lat: place.lat, lng: place.lng, locationPrecision: 'exact', locationSource: 'gazetteer', reporters, injury, priority, status: i === 0 ? 'Assigned' : 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: created, history: [{ event: 'Ticket created from demo data', actor: 'System', at: created }], emergency: false };
     }), calls: [], sequence: 1005
   };
 }
@@ -87,6 +88,9 @@ function loadDb() {
     for (const ticket of loaded.tickets || []) {
       const place = landmarks.find(l => l.name === ticket.landmark);
       if (place) Object.assign(ticket, { lat: place.lat, lng: place.lng, ward: place.ward });
+      // Older tickets without a location sat at a placeholder point; mark them unlocated so they
+      // aren't drawn on the map or grouped by distance.
+      if (!ticket.locationPrecision) Object.assign(ticket, ticket.landmark === 'Location needs review' ? { lat: null, lng: null, locationPrecision: 'none' } : { locationPrecision: 'exact' });
     }
     return loaded;
   } catch { const fresh = seed(); saveDb(fresh); return fresh; }
@@ -251,22 +255,6 @@ function editDistance(a, b) {
   }
   return row[b.length];
 }
-// Words shared by several landmarks can't identify one on their own.
-const GENERIC_PLACE_WORDS = new Set(['mandir', 'mandr', 'temple', 'crossing', 'gate', 'ghat', 'chowk', 'road']);
-function resolveLandmark(text) {
-  const tokens = tokenize(text);
-  for (const place of landmarks) if (place.aliases.some(alias => hasTerm(tokens, alias))) return place;
-  // Fuzzy fallback for misspellings or transcription errors ('hanumn' → 'hanuman'): compare
-  // distinctive alias words of 5+ letters and allow 1 edit, or 2 for words of 8+ letters.
-  for (const place of landmarks) {
-    const aliasWords = new Set(place.aliases.flatMap(alias => tokenize(alias.replace(/\*$/, ''))).filter(word => word.length >= 5 && !GENERIC_PLACE_WORDS.has(word)));
-    for (const word of tokens) {
-      if (word.length < 5) continue;
-      for (const aliasWord of aliasWords) if (editDistance(word, aliasWord) <= (aliasWord.length >= 8 ? 2 : 1)) return place;
-    }
-  }
-  return null;
-}
 function urgency(text) { return matchesAny(text, emergencyTerms); }
 function priorityFor(ticket) {
   const n = ticket.reporters.length;
@@ -313,9 +301,16 @@ function sendUpdate(ticket, message, result = 'Simulated answer') {
 }
 // Files a report: joins an open ticket for the same problem at the same landmark, or opens a new
 // one routed to the right department with a deadline. Used by the form API and the voice agent.
-function fileReport({ category, place, injury, emergency, language, transcript, name, description, needsReview }) {
-  const reporter = { id: `R-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name || 'Resident', language: language || 'hi', transcript, createdAt: now() };
-  const duplicate = place && db.tickets.find(t => t.category === category && t.landmark === place.name && t.status !== 'Closed');
+// Reports of the same problem within this distance are one issue (water and power cuts affect a
+// wider area). Area-only locations are too rough to group: they stay separate for the officer.
+const GROUP_RADIUS_M = { water: 300, power: 300 };
+const precise = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && !['area', 'none'].includes(p.precision || p.locationPrecision);
+function fileReport({ category, place, injury, emergency, language, transcript, name, description, needsReview, address }) {
+  const reporter = { id: `R-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name: name || 'Resident', language: language || 'hi', transcript, address: address || '', createdAt: now() };
+  const radius = GROUP_RADIUS_M[category] || 150;
+  const duplicate = precise(place) && db.tickets
+    .filter(t => t.category === category && t.status !== 'Closed' && precise(t) && geo.metres(t, place) <= radius)
+    .sort((a, b) => geo.metres(a, place) - geo.metres(b, place))[0];
   if (duplicate) {
     duplicate.reporters.push(reporter);
     duplicate.injury = duplicate.injury || injury; duplicate.emergency = duplicate.emergency || emergency; duplicate.priority = priorityFor(duplicate);
@@ -325,8 +320,10 @@ function fileReport({ category, place, injury, emergency, language, transcript, 
   }
   const dept = departments[category] || departments.other;
   // English summary for the officer, whatever language the citizen spoke (spec 6e).
-  const summary = description || `${labelFor(category)} reported near ${place?.name || 'an unconfirmed location'}${place ? `, ${place.ward}` : ''}. Injury: ${injury ? 'yes' : 'no'}.${emergency ? ' EMERGENCY.' : ''} Citizen said: "${String(transcript).slice(0, 300)}"`;
-  const ticket = { id: nextTicketId(), category, description: summary, landmark: place?.name || 'Location needs review', ward: place?.ward || 'Needs review', lat: place?.lat || 25.307, lng: place?.lng || 83.010, reporters: [reporter], injury, emergency, priority: 'Normal', status: 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: now(), history: [], needsReview: Boolean(needsReview) };
+  const where = !place ? 'an unconfirmed location' : place.precision === 'area' ? `somewhere in ${place.area} (exact spot to confirm)` : `${place.name}${place.area && place.area !== place.name ? `, ${place.area}` : ''}`;
+  const summary = description || `${labelFor(category)} reported near ${where}. Injury: ${injury ? 'yes' : 'no'}.${emergency ? ' EMERGENCY.' : ''} Citizen said: "${String(transcript).slice(0, 300)}"`;
+  const located = place && Number.isFinite(place.lat);
+  const ticket = { id: nextTicketId(), category, description: summary, landmark: place?.name || 'Location needs review', ward: place?.area || 'Needs review', lat: located ? place.lat : null, lng: located ? place.lng : null, locationPrecision: located ? (place.precision || 'exact') : 'none', locationSource: place?.source || null, address: address || '', reporters: [reporter], injury, emergency, priority: 'Normal', status: 'New', department: dept[0], officer: dept[1], deadline: new Date(Date.now() + dept[2] * 86400000).toISOString(), createdAt: now(), history: [], needsReview: Boolean(needsReview || !located) };
   ticket.priority = priorityFor(ticket);
   addHistory(ticket, needsReview ? 'Complaint received by voice agent; needs human review' : 'Complaint received', reporter.name);
   db.tickets.unshift(ticket); saveDb(db);
@@ -339,7 +336,14 @@ function logCall({ ticketId, language, script, result }) {
   saveDb(db);
 }
 
-const agent = createAgent({ classify, classifyAll, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory: nluCategory, modelYesNo: nluYesNo });
+// City-wide place search: the gazetteer plus the demo's own landmarks (with the spellings
+// residents use), and the complaint words, which must never be taken for place names.
+geo.configure({
+  extraPlaces: landmarks.map(l => ({ n: l.name, a: l.aliases.map(a => a.replace(/\*$/, '')), lat: l.lat, lng: l.lng, k: 'landmark', ar: l.ward })),
+  stopWords: [...categoryTerms.flatMap(([, terms]) => terms), ...injuryTerms, ...emergencyTerms].map(t => t.replace(/\*$/, ''))
+});
+
+const agent = createAgent({ classify, classifyAll, geo, matchesAny, injuryTerms, emergencyTerms, fileReport, logCall, modelCategory: nluCategory, modelYesNo: nluYesNo });
 
 function draftAppeal(ticket) {
   return `To: ${ticket.ward} ${ticket.department} Senior Officer\nSubject: Appeal for unresolved civic complaint ${ticket.id}\n\nResidents report ${ticket.category} near ${ticket.landmark}, ${ticket.ward}. First reported: ${new Date(ticket.createdAt).toLocaleDateString()}. Reporters: ${ticket.reporters.length}. Injury reported: ${ticket.injury ? 'Yes' : 'No'}. Current status: ${ticket.status}. Deadline: ${new Date(ticket.deadline).toLocaleDateString()}.\n\nTimeline:\n${ticket.history.map(h => `- ${new Date(h.at).toLocaleString()}: ${h.event} (${h.actor})`).join('\n')}\n\nCitizen consent for escalation: recorded in this prototype.`;
@@ -353,7 +357,7 @@ async function route(req, res) {
     // Language detection runs by default, so check it first, before the optional services.
     const lid = await getLanguageIdStatus();
     const [model, speech] = await Promise.all([getUnderstandingStatus(), getSpeechStatus()]);
-    return json(res, 200, { ok: true, model, speech: speech.label, speechReady: speech.ready, languageId: lid.label, languageIdReady: lid.ready });
+    return json(res, 200, { ok: true, places: geo.count, model, speech: speech.label, speechReady: speech.ready, languageId: lid.label, languageIdReady: lid.ready });
   }
   if (req.method === 'POST' && url.pathname === '/api/detect-language') {
     // Which of the agent's languages is being spoken in this clip (no transcription).
@@ -393,6 +397,13 @@ async function route(req, res) {
       return json(res, 503, { error: 'Speech service is unavailable right now. Please try again or type your report.' });
     }
   }
+  if (req.method === 'GET' && url.pathname === '/api/places') {
+    // Search the Varanasi gazetteer: ?q=assi ghat → matching places with area and coordinates.
+    const q = String(url.searchParams.get('q') || '').slice(0, 200);
+    let results = geo.search(q, { limit: 8 });
+    if (!results.length && q.length > 3) results = await geo.searchOnline(q);
+    return json(res, 200, { results, pincode: geo.pincode(q) });
+  }
   if (req.method === 'GET' && url.pathname === '/api/tickets') return json(res, 200, { tickets: db.tickets, calls: db.calls, landmarks: landmarks.map(({ name, ward, lat, lng }) => ({ name, ward, lat, lng })), version, bootId });
   if (req.method === 'GET' && url.pathname === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -409,10 +420,13 @@ async function route(req, res) {
     const assessment = await validateComplaint(body.description);
     if (!assessment.valid) return json(res, 422, { error: 'I could not identify a civic issue in that message. Please describe a problem with roads, water, garbage, lighting, power, drainage, or ration services.' });
     const category = assessment.category;
-    const place = resolveLandmark(`${body.description} ${body.landmark || ''}`);
+    const hits = geo.search(body.landmark || body.description).concat(body.landmark ? geo.search(body.description) : []);
+    // An area plus a place inside it ("Sigra, near IP Mall") → the place.
+    const hit = hits[0]?.kind === 'area' ? (hits.find(h => h.kind !== 'area' && h.score >= 0.85 && geo.metres(hits[0], h) < 2500) || hits[0]) : hits[0];
+    const place = hit ? { name: hit.name, area: hit.area, lat: hit.lat, lng: hit.lng, precision: hit.kind === 'area' ? 'area' : 'exact', source: 'gazetteer' } : null;
     const isEmergency = urgency(body.description);
     const injury = Boolean(body.injury || matchesAny(body.description, injuryTerms));
-    const { ticket, duplicate } = fileReport({ category, place, injury, emergency: isEmergency, language: body.language, transcript: body.description, name: body.name, description: body.description.trim() });
+    const { ticket, duplicate } = fileReport({ category, place, injury, emergency: isEmergency, language: body.language, transcript: body.description, name: body.name, description: body.description.trim(), address: body.landmark || '' });
     return json(res, 201, { ticket, duplicate, emergency: isEmergency, screenedBy: assessment.method });
   }
   if (req.method === 'POST' && url.pathname === '/api/chat') {

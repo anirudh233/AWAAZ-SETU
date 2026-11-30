@@ -69,15 +69,47 @@
     for (const option of options || []) {
       const b = document.createElement('button');
       b.className = 'chip'; b.type = 'button'; b.textContent = option.label;
-      b.onclick = () => sendUser(option.value, option.label);
+      b.onclick = () => option.value === '__gps__' ? shareLocation(option.label) : option.value === '__map__' ? pickOnMap(option.label) : sendUser(option.value, option.label);
       box.appendChild(b);
     }
+  }
+
+  // Location fallbacks: the phone's/browser's GPS, or a tap on the map. Both go to the agent as a
+  // 'location' event, and it names the spot after the nearest landmark or road.
+  function sendLocation(lat, lng, source, label, accuracy) {
+    if (chat.busy) return;
+    window.AwaazVoice?.stop(); stopListening(true);
+    bubble('user', label, `${lat.toFixed(5)}, ${lng.toFixed(5)}${accuracy ? ` · ±${Math.round(accuracy)} m` : ''}`);
+    callAgent({ event: 'location', lat, lng, source, accuracy });
+  }
+  function shareLocation(label = '📍 My location') {
+    if (!navigator.geolocation) { toast('This browser cannot share location.'); return callAgent({ event: 'locationFailed', reason: 'unsupported' }); }
+    window.AwaazVoice?.stop(); stopListening(true);
+    setStatus('thinking'); $('voiceStatus').textContent = 'Getting your location…';
+    navigator.geolocation.getCurrentPosition(
+      pos => sendLocation(pos.coords.latitude, pos.coords.longitude, 'gps', label, pos.coords.accuracy),
+      err => {
+        toast(err.code === 1 ? 'Location permission was refused.' : 'Could not get your location.');
+        // Tell the agent, so it offers the map or asks for the area name, in the citizen's language.
+        callAgent({ event: 'locationFailed', reason: err.code === 1 ? 'denied' : 'unavailable' });
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  }
+  // The agent asked the browser to act on a spoken request ("share my location", "map pe dikhata hoon").
+  function runAction(action) {
+    if (action === 'requestLocation') shareLocation();
+    else if (action === 'pickOnMap') pickOnMap('🗺 Marked on map');
+  }
+  function pickOnMap(label) {
+    window.AwaazVoice?.stop(); stopListening(true);
+    if (!startMapPick((lat, lng) => sendLocation(lat, lng, 'map', label))) toast('The map is not available.');
+    else toast('Tap the spot on the map');
   }
   function renderSlots(slots) {
     const yesNo = v => v === true ? 'Yes' : v === false ? 'No' : '—';
     const items = [
       ['Problem', slots?.category ? [slots.category, ...(slots.extra || [])].map(c => CATEGORY[c] || c).join(' + ') : '—', !!slots?.category],
-      ['Place', slots?.place ? `${slots.place}${slots.ward ? ` · ${slots.ward}` : ''}` : '—', !!slots?.place],
+      ['Place', slots?.candidates?.length ? `${slots.candidates.length} matches, which one?` : slots?.place ? `${slots.place}${slots.ward && slots.ward !== slots.place && !String(slots.place).includes(slots.ward) ? ` · ${slots.ward}` : ''}` : '—', !!slots?.place && slots.precision !== 'area'],
       ['Injury', yesNo(slots?.injury), slots?.injury !== null && slots?.injury !== undefined],
       ['Language', NAMES[slots?.language] || '—', !!slots?.language]
     ];
@@ -92,6 +124,9 @@
       const data = await api('/api/chat', { method: 'POST', body: JSON.stringify({ sessionId: chat.sessionId, language: selectedLanguage(), ...payload }) });
       showTyping(false);
       await agentTurn(data);
+      chat.busy = false;
+      // After the agent has said "Okay, getting your location", actually fetch it (or open the map).
+      if (data.action) runAction(data.action);
     } catch (e) {
       showTyping(false); toast(e.message); setStatus('paused');
     } finally { chat.busy = false; }
@@ -104,6 +139,7 @@
     const hasVoice = window.AwaazVoice?.hasVoice(chat.lang);
     bubble('agent', data.reply, hasVoice === false ? `${NAMES[chat.lang] || ''} · no ${NAMES[chat.lang] || ''} voice on this device, shown as text` : NAMES[chat.lang]);
     renderSlots(data.slots); renderOptions(data.options);
+    if (!data.done) showLivePlace(data.slots);
     if (data.done) showOutcome(data);
     if (!hasVoice) { await new Promise(r => setTimeout(r, 900)); }
     else {
@@ -112,6 +148,7 @@
       if (result.interrupted) return; // the citizen tapped the mic; listening has already started
     }
     if (data.done) { chat.active = false; chat.done = true; releaseMic(); setStatus('done'); return; }
+    if (data.action) return; // fetching the location / waiting for a map tap continues the conversation
     if (chat.active && chat.handsFree) listen(); else setStatus('paused');
   }
 

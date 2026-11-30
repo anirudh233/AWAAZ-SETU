@@ -14,11 +14,10 @@
 // yes/no word lists; the read-back step lets the citizen correct any wrong guess.
 
 const crypto = require('node:crypto');
-const { LINES, CATEGORY_PHRASE, CATEGORY_CHIP, PLACE_NAME, YES_NO_CHIP, OTHER_PLACE_CHIP, CORRECTION_CHIP } = require('./agent-lines');
+const { LINES, CATEGORY_PHRASE, CATEGORY_CHIP, PLACE_NAME, YES_NO_CHIP, OTHER_PLACE_CHIP, CORRECTION_CHIP, LOCATION_CHIPS, NO_LANDMARK_CHIP } = require('./agent-lines');
 
 const SUPPORTED = ['hi', 'en', 'ta', 'bn', 'mr'];
 const CATEGORY_ORDER = ['pothole', 'water', 'garbage', 'streetlight', 'power', 'drain', 'ration'];
-const PLACE_ORDER = ['Hanuman Mandir', 'Assi Ghat', 'Lanka Crossing', 'Godowlia Crossing', 'BHU Gate'];
 // Problems where someone can get hurt, so the agent asks about injuries (they raise priority).
 const ASK_INJURY_FOR = new Set(['pothole', 'drain', 'garbage']);
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -89,7 +88,7 @@ const PROBLEM_WORDS = ['shikayat', 'problem', 'samasya', 'issue', 'complaint', '
 
 // Questions and small talk. These get an answer and the conversation carries on; they never count
 // as a failed answer. Matched only when the turn carried no complaint details.
-const HELP_TERMS = ['explain', 'what can', 'which problem*', 'what problem*', 'what kind', 'help', 'how does', 'how do', 'what should', 'confused', 'options', 'detail', 'samjhao', 'samjha do', 'samjhaiye', 'kya kya', 'kaise', 'madad', 'matlab', 'kya bolun', 'समझाइए', 'समझाओ', 'समझा दो', 'मदद', 'क्या क्या', 'कैसे', 'मतलब', 'विस्तार', 'விளக்க*', 'உதவி', 'எப்படி', 'என்ன என்ன', 'বুঝিয়ে', 'সাহায্য', 'কীভাবে', 'কী কী', 'समजावून', 'मदत', 'कसे', 'काय काय'];
+const HELP_TERMS = ['explain', 'what can', 'which problem*', 'what problem*', 'what kind', 'help', 'how does', 'how do', 'what should', 'confused', 'options', 'detail', 'samjhao', 'samjha do', 'samjhaiye', 'kya kya', 'kaise', 'madad', 'matlab', 'kya bolun', 'समझाइए', 'समझाओ', 'समझा दो', 'मदद', 'क्या क्या', 'कैसे', 'मतलब', 'विस्तार', 'விளக்கம்', 'விளக்கமாக', 'உதவி', 'எப்படி', 'என்ன என்ன', 'বুঝিয়ে', 'সাহায্য', 'কীভাবে', 'কী কী', 'समजावून', 'मदत', 'कसे', 'काय काय'];
 const ABOUT_TERMS = ['who are you', 'kaun ho', 'kaun hai', 'aap kaun', 'your name', 'naam kya', 'कौन हो', 'कौन हैं', 'नाम क्या', 'யார் நீங்கள்', 'நீங்கள் யார்', 'তুমি কে', 'আপনি কে', 'तुम्ही कोण', 'कोण आहात'];
 const GREETING_TERMS = ['hello', 'hi', 'hey', 'namaste', 'namaskar', 'pranam', 'good morning', 'good evening', 'नमस्ते', 'नमस्कार', 'प्रणाम', 'vanakkam', 'வணக்கம்', 'নমস্কার'];
 const THANKS_TERMS = ['thank*', 'dhanyavad', 'dhanyawad', 'shukriya', 'धन्यवाद', 'शुक्रिया', 'நன்றி', 'ধন্যবাদ'];
@@ -98,18 +97,26 @@ const THANKS_TERMS = ['thank*', 'dhanyavad', 'dhanyawad', 'shukriya', 'धन्
 // mein paani', water in the pothole), except in a short list such as "road and water".
 const CONJUNCTIONS = ['and', 'also', 'aur', 'bhi', 'tatha', 'और', 'भी', 'तथा', 'आणि', 'मग', 'மற்றும்', 'உம்', 'এবং', 'আর', 'ও'];
 const STRONG_WATER = ['leak*', 'pipe*', 'pipeline*', 'nal', 'tap', 'supply', 'tanker', 'नल', 'पाइप*', 'सप्लाई', 'लीक', 'குழாய்*', 'পাইপ*', 'নল*'];
-// Generic place words point at a few landmarks: "temple ghat" → Hanuman Mandir or Assi Ghat?
-const PLACE_HINTS = [
-  { terms: ['mandir', 'temple', 'मंदिर', 'மந்திர்', 'கோவில்', 'মন্দির'], places: ['Hanuman Mandir'] },
-  { terms: ['ghat', 'घाट', 'காட்', 'ঘাট'], places: ['Assi Ghat'] },
-  { terms: ['crossing', 'chauraha', 'chowk', 'चौराहा', 'चौक', 'சந்திப்பு', 'ক্রসিং', 'মোড়'], places: ['Lanka Crossing', 'Godowlia Crossing'] },
-  { terms: ['gate', 'university', 'gate ke', 'गेट', 'विश्वविद्यालय', 'கேட்', 'গেট'], places: ['BHU Gate'] }
-];
+// "Skip" / "I don't know" when asked where: file it and let the officer find the place.
+const SKIP_PLACE_TERMS = ['skip', 'chhodo', 'chodo', 'pata nahi', 'nahi pata', 'dont know', "don't know", 'not sure', 'मालूम नहीं', 'पता नहीं', 'नहीं पता', 'छोड़ो', 'छोड़ें', 'தெரியாது', 'தவிர்', 'জানি না', 'বাদ দিন', 'माहित नाही', 'सोडा'];
+const PLACE_STEPS = ['place', 'placeConfirm', 'placeLandmark'];
+// Spoken requests to use the phone's location or the map, as speech recognition writes them
+// ("location" often comes back as "लोकेशन"). The browser then fetches the GPS fix or opens the map.
+const SHARE_LOCATION_TERMS = ['share location', 'share my location', 'send location', 'send my location', 'my location', 'current location', 'use my location', 'take my location', 'live location', 'gps',
+  'where i am', 'i am here', "i'm here", 'right here', 'i am at the spot', 'location bhej*', 'location share', 'location le lo', 'location lo', 'meri location', 'mera location', 'apni location', 'location dekh*',
+  'jahan main hoon', 'jaha main hu', 'main yahin hoon', 'main yahi hu', 'yahin par hai', 'लोकेशन', 'लोकेशन भेज*', 'लोकेशन शेयर', 'मेरी लोकेशन', 'मेरा लोकेशन', 'लोकेशन ले', 'जहाँ मैं हूँ', 'मैं यहीं हूँ', 'यहीं पर है',
+  'இருப்பிட*', 'லொகேஷன்*', 'லோகேஷன்*', 'নিজের লোকেশন', 'লোকেশন*', 'আমার অবস্থান', 'माझे लोकेशन', 'लोकेशन पाठव*', 'मी इथेच आहे'];
+const MAP_TERMS = ['on the map', 'on map', 'mark on map', 'show on map', 'map pe', 'map par', 'map mein', 'naksha', 'nakshe', 'नक्शे', 'नक्शा', 'मैप', 'வரைபட*', 'மேப்*', 'মানচিত্র*', 'ম্যাপ*', 'नकाशा*', 'नकाशावर'];
+// Rough browser locations (from the network, not GPS) can be kilometres off: treat as area-level.
+const ROUGH_LOCATION_M = 1000;
+const VARANASI_CENTRE = { lat: 25.3176, lng: 82.9739 }, VARANASI_RADIUS_M = 25000;
 
 function fill(template, values) { return template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''); }
 
 module.exports = function createAgent(deps) {
-  const { classify, classifyAll, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory, modelYesNo } = deps;
+  const { classify, classifyAll, geo, matchesAny, injuryTerms, emergencyTerms, fileReport, logCall, modelCategory, modelYesNo } = deps;
+  // Conversation words are never place names: "aap" (you) is also a shop in OpenStreetMap.
+  geo.addStopWords([...HINGLISH_WORDS, ...ENGLISH_WORDS, ...YES, ...NO, ...HELP_TERMS, ...ABOUT_TERMS, ...GREETING_TERMS, ...THANKS_TERMS, ...SKIP_PLACE_TERMS, ...MARATHI_WORDS, ...SHARE_LOCATION_TERMS, ...MAP_TERMS].map(w => w.replace(/\*$/, '')));
   // Word lists first (instant, precise); the model only for answers they don't cover.
   async function answerOf(text) {
     const answer = yesNo(text);
@@ -117,7 +124,6 @@ module.exports = function createAgent(deps) {
     return modelYesNo(text).catch(() => null);
   }
   const sessions = new Map();
-  const placeByName = name => landmarks.find(l => l.name === name) || null;
 
   function sweep() {
     const cutoff = Date.now() - SESSION_TTL_MS;
@@ -128,7 +134,7 @@ module.exports = function createAgent(deps) {
   function newSession(lang) {
     return {
       id: crypto.randomUUID(), lang, step: 'complaint', touched: Date.now(), turns: [],
-      category: null, extra: [], place: null, placeSkipped: false, placeCandidates: [], injury: null, emergency: false, emergencyAnnounced: false,
+      category: null, extra: [], place: null, area: null, areaPoint: null, addressText: [], placeSkipped: false, placeCandidates: [], injury: null, emergency: false, emergencyAnnounced: false,
       retries: {}, corrections: 0, silences: 0, method: 'keywords', done: false, ticket: null, tickets: [], duplicate: false, endReason: null
     };
   }
@@ -138,7 +144,45 @@ module.exports = function createAgent(deps) {
   // "a pothole and a water supply problem" when the citizen reported two things.
   const catAll = s => [s.category, ...s.extra].map(c => catPhrase(s, c)).join(` ${line(s, 'andWord')} `);
   const categories = s => [s.category, ...s.extra].filter(Boolean);
-  const placeName = (s, place) => PLACE_NAME[place.name]?.[s.lang] || place.name;
+  // "Assi Ghat" for well-known places in the citizen's script; otherwise "Name, Area".
+  const placeName = (s, place) => PLACE_NAME[place.name]?.[s.lang] || (place.area && place.area !== place.name ? `${place.name}, ${place.area}` : place.name);
+  const candidateLabel = c => (c.area && c.area !== c.name ? `${c.name} (${c.area})` : c.name);
+  const asPlace = h => ({ name: h.name, area: h.area, lat: h.lat, lng: h.lng, precision: h.online ? 'address' : 'exact', source: h.online ? 'OpenStreetMap search' : 'gazetteer' });
+  const areaPlace = s => ({ name: s.area, area: s.area, lat: s.areaPoint?.lat ?? null, lng: s.areaPoint?.lng ?? null, precision: 'area', source: 'area only' });
+
+  // Where is it? Turns what the citizen said into one place, a choice of places, an area, or
+  // nothing. Order: PIN code → offline gazetteer (near the area already given, if any) → online
+  // address search (only when asked for a place, never on the first complaint sentence).
+  async function locate(s, text, { online = false, strict = false } = {}) {
+    const near = s.areaPoint;
+    // Inside a known area, add its name to the search ("IP Mall" + "Sigra" = "IP Mall Sigra").
+    let hits = near ? geo.search(`${text} ${s.area}`, { near, radius: 2500 }).filter(h => h.name !== s.area) : [];
+    if (!hits.length) hits = geo.search(text);
+    // In a sentence about the problem, only a clear place mention counts.
+    if (strict) hits = hits.filter(h => h.score >= 0.95);
+    if (!hits.length) {
+      const pin = geo.pincode(text);
+      if (pin) return { status: 'area', area: pin.area, point: pin };
+      if (online && geo.meaningful(text) && !geo.onlyGeneric(text)) {
+        const web = await geo.searchOnline(text);
+        if (web.length) return { status: 'found', place: asPlace(web[0]) };
+      }
+      return { status: geo.genericPlaceWord(text) ? 'generic' : 'none' };
+    }
+    let top = hits[0];
+    // "Sigra mein IP Mall ke saamne": an area and a place inside it → the place.
+    if (top.kind === 'area') {
+      const inside = hits.find(h => h.kind !== 'area' && h.score >= 0.85 && geo.metres(top, h) < 2500);
+      if (!inside) return { status: 'area', area: top.name, point: top };
+      top = inside;
+    }
+    // The same name in other areas ("Hanuman Temple" is in many mohallas): ask which one.
+    // A well-known place (curated) wins over same-named minor ones.
+    // Entries within 300 m are the same spot under different names, not a real choice.
+    const rivals = hits.filter(h => h !== top && h.kind !== 'area' && h.score >= top.score - 0.08 && h.area !== top.area && geo.metres(top, h) > 300 && !(top.curated && !h.curated));
+    if (rivals.length) return { status: 'ambiguous', candidates: [top, ...rivals].slice(0, 4).map(asPlace) };
+    return { status: 'found', place: asPlace(top) };
+  }
   const userText = s => s.turns.filter(t => t.role === 'user').map(t => t.text).join(' | ');
 
   // Short replies ("haan", "2") keep the conversation's language; a sentence, or a switch to a
@@ -155,12 +199,6 @@ module.exports = function createAgent(deps) {
     if (SUPPORTED.includes(heard) && !scriptLocked && (heard !== 'en' || !/[ऀ-ॿ]/.test(text))) { s.lang = heard; return; }
     if (detected === 'en' && s.lang !== 'en' && !words(text).some(w => ENGLISH_WORDS.has(w))) return;
     if (words(text).length >= 2 || scriptLocked) s.lang = detected;
-  }
-
-  // Landmarks a generic place word could mean ("ghat" → Assi Ghat), when no landmark was named.
-  function placeHints(text) {
-    const names = PLACE_HINTS.filter(h => matchesAny(text, h.terms)).flatMap(h => h.places);
-    return [...new Set(names)];
   }
 
   async function extract(s, text) {
@@ -181,11 +219,20 @@ module.exports = function createAgent(deps) {
     }
     const negated = yesNo(text) === 'no';
     const injured = matchesAny(text, OBJECT_FELL) ? matchesAny(text, CLEAR_INJURY) : matchesAny(text, injuryTerms);
-    const place = resolveLandmark(text);
+    // Look the place up online only when the agent asked where; a complaint sentence is mostly
+    // about the problem, and its words shouldn't be sent off as an address.
+    // Questions, small talk, yes/no and numbers are never sent off as an address.
+    // A question or small talk isn't searched at all ("could you explain" is not "Cloth Store");
+    // a yes/no answer is searched offline only ("haan, Assi Ghat ke paas").
+    // "Share my location" / "map pe dikhata hoon" is a request, not a place name to look up.
+    const smallTalk = (!hits.length && matchesAny(text, [...HELP_TERMS, ...ABOUT_TERMS, ...GREETING_TERMS, ...THANKS_TERMS])) || matchesAny(text, [...SHARE_LOCATION_TERMS, ...MAP_TERMS]);
+    const chatter = smallTalk || yesNo(text) || /^\s*\d+\s*$/.test(text);
+    const askedWhere = PLACE_STEPS.includes(s.step) || s.step === 'correction';
+    const loc = text.startsWith('__') || smallTalk ? { status: 'none' } : await locate(s, text, { online: askedWhere && !chatter, strict: !askedWhere || chatter });
     return {
       category, extra,
-      place,
-      hints: place ? [] : placeHints(text),
+      loc,
+      place: loc.status === 'found' ? loc.place : null,
       injury: injured && !negated ? true : null,
       emergency: matchesAny(text, emergencyTerms),
       help: matchesAny(text, HELP_TERMS) || text.includes('?') && !hits.length,
@@ -202,7 +249,7 @@ module.exports = function createAgent(deps) {
 
   function nextStep(s) {
     if (!s.category) return 'category';
-    if (!s.place && !s.placeSkipped) return s.placeCandidates.length ? 'placeConfirm' : 'place';
+    if (!s.place && !s.placeSkipped) return s.placeCandidates.length ? 'placeConfirm' : s.area ? 'placeLandmark' : 'place';
     if (s.injury === null && categories(s).some(c => ASK_INJURY_FOR.has(c)) && !s.emergency) return 'injury';
     return 'readback';
   }
@@ -217,19 +264,24 @@ module.exports = function createAgent(deps) {
       const text = variant === 'options' ? line(s, 'askCategoryOptions') : (variant === 'again' ? `${line(s, 'askCategoryAgain')} ${line(s, 'askCategory')}` : line(s, 'askCategory'));
       return { text, options: chips(CATEGORY_CHIP[s.lang].map((label, i) => `${i + 1} · ${label}`), CATEGORY_ORDER.map((_, i) => i + 1)) };
     }
+    // Share-location and map-pin buttons are offered whenever the agent asks where.
+    const locationChips = chips(LOCATION_CHIPS[s.lang].slice(0, 2), ['__gps__', '__map__']);
     if (step === 'place') {
-      const placeChips = chips(PLACE_ORDER.map(name => PLACE_NAME[name][s.lang]), PLACE_ORDER).concat(chips([OTHER_PLACE_CHIP[s.lang]]));
-      return { text: variant === 'options' ? line(s, 'askPlaceOptions') : line(s, 'askPlace', { cat: catAll(s) }), options: placeChips };
+      if (variant === 'fallback') return { text: line(s, 'placeFallback'), options: chips(LOCATION_CHIPS[s.lang], ['__gps__', '__map__', 'skip']) };
+      const key = variant === 'again' ? 'placeAgain' : variant === 'generic' ? 'placeGeneric' : 'askPlace';
+      return { text: line(s, key, { cat: catAll(s) }), options: locationChips };
     }
     if (step === 'placeConfirm') {
-      const names = s.placeCandidates.map(name => PLACE_NAME[name]?.[s.lang] || name);
-      return { text: line(s, 'disambiguate', { places: names.join(` ${line(s, 'orWord')} `) }), options: chips(names, s.placeCandidates).concat(chips([OTHER_PLACE_CHIP[s.lang]])) };
+      const labels = s.placeCandidates.map(candidateLabel);
+      return { text: line(s, 'disambiguate', { places: labels.join(` ${line(s, 'orWord')} `) }), options: chips(labels, s.placeCandidates.map((_, i) => `__cand:${i}`)).concat(chips([OTHER_PLACE_CHIP[s.lang]])) };
     }
+    if (step === 'placeLandmark') return { text: line(s, 'placeLandmark', { area: s.area }), options: chips([NO_LANDMARK_CHIP[s.lang]], ['no']).concat(locationChips) };
     if (step === 'injury') return { text: variant === 'again' ? `${line(s, 'yesNoOnly')} ${line(s, 'askInjury')}` : line(s, 'askInjury'), options: yesNoChips };
     if (step === 'correction') return { text: line(s, 'correction'), options: chips(CORRECTION_CHIP[s.lang]) };
     // readback
     const values = { cat: catAll(s), injury: s.injury ? line(s, 'readbackInjury') : '' };
-    const text = s.place ? line(s, 'readback', { ...values, place: placeName(s, s.place) }) : line(s, 'readbackNoPlace', values);
+    const text = s.place?.precision === 'area' ? line(s, 'readbackArea', { ...values, area: s.place.area })
+      : s.place ? line(s, 'readback', { ...values, place: placeName(s, s.place) }) : line(s, 'readbackNoPlace', values);
     return { text: variant === 'again' ? `${line(s, 'yesNoOnly')} ${text}` : text, options: yesNoChips };
   }
 
@@ -239,12 +291,15 @@ module.exports = function createAgent(deps) {
     return reply(s, [prefix, q.text].filter(Boolean).join(' '), q.options);
   }
 
-  function reply(s, text, options = []) {
+  // `action` asks the browser to do something: 'requestLocation' (GPS) or 'pickOnMap'.
+  function reply(s, text, options = [], action = null) {
     s.turns.push({ role: 'agent', text, at: new Date().toISOString() });
     return {
-      sessionId: s.id, reply: text, language: s.lang, step: s.step, options, done: s.done,
+      sessionId: s.id, reply: text, language: s.lang, step: s.step, options, done: s.done, action,
       slots: {
-        category: s.category, extra: s.extra, place: s.place?.name || (s.placeSkipped ? 'Needs review' : null), ward: s.place?.ward || null,
+        category: s.category, extra: s.extra, place: s.place?.name || (s.placeSkipped ? 'Needs review' : s.area ? `${s.area} (area)` : null), ward: s.place?.area || s.area || null,
+        lat: s.place?.lat ?? s.areaPoint?.lat ?? null, lng: s.place?.lng ?? s.areaPoint?.lng ?? null, precision: s.place?.precision || (s.area ? 'area' : null),
+        candidates: s.step === 'placeConfirm' ? s.placeCandidates : [],
         injury: s.injury, emergency: s.emergency, language: s.lang, method: s.method
       },
       ticket: s.ticket, tickets: s.tickets, duplicate: s.duplicate, endReason: s.endReason
@@ -256,7 +311,7 @@ module.exports = function createAgent(deps) {
     const transcript = userText(s);
     const results = (categories(s).length ? categories(s) : ['other']).map(category => fileReport({
       category, place: s.place, injury: Boolean(s.injury), emergency: s.emergency,
-      language: s.lang, transcript, needsReview
+      language: s.lang, transcript, needsReview, address: s.addressText.join(' | ')
     }));
     const { ticket, duplicate } = results[0];
     Object.assign(s, { done: true, step: 'done', ticket, tickets: results.map(r => r.ticket), duplicate, endReason });
@@ -286,7 +341,7 @@ module.exports = function createAgent(deps) {
   }
 
   // A question that went unanswered: re-ask, then offer numbered options, then hand off.
-  function failed(s, step, prefix, unclear) {
+  function failed(s, step, prefix, unclear, generic) {
     const count = s.retries[step] = (s.retries[step] || 0) + 1;
     if (step === 'complaint' || step === 'category') {
       if (count >= 3) return handOff(s);
@@ -295,15 +350,21 @@ module.exports = function createAgent(deps) {
       return ask(s, 'category', prefix, 'again');
     }
     if (step === 'place') {
-      if (count === 1) return ask(s, 'place', prefix, 'options');
-      s.placeSkipped = true; // the officer places the pin; don't keep the citizen stuck
+      // Not found: ask for the mohalla or PIN code; then offer GPS / map pin / skip; then file it
+      // as "Location needs review" so the citizen is never stuck.
+      if (count === 1) return ask(s, 'place', prefix, generic ? 'generic' : 'again');
+      if (count === 2) return ask(s, 'place', prefix, 'fallback');
+      s.placeSkipped = true;
       return ask(s, nextStep(s), prefix);
     }
     if (step === 'placeConfirm') {
-      // Not one of the suggestions: list all known landmarks once, then let the officer place it.
-      s.placeCandidates = [];
-      s.retries.place = 1;
-      return ask(s, 'place', prefix, 'options');
+      if (count === 1) return ask(s, 'placeConfirm', prefix); // ask "which one?" once more
+      s.placeCandidates = []; s.retries.place = 1;
+      return ask(s, 'place', prefix, 'again');
+    }
+    if (step === 'placeLandmark') {
+      s.place = areaPlace(s); // the area is known; the officer pins the exact spot
+      return ask(s, nextStep(s), prefix);
     }
     if (step === 'injury') {
       if (count === 1) return ask(s, 'injury', prefix, 'again');
@@ -322,8 +383,19 @@ module.exports = function createAgent(deps) {
     if (s.emergency && !s.emergencyAnnounced) { s.emergencyAnnounced = true; prefix = line(s, 'emergency'); }
     // In an emergency, don't hold the citizen on "which category?": route it and ask only where.
     if (s.emergency && !s.category && !found.category) found.category = 'other';
-    const details = found.category || found.place || found.hints.length || found.injury || found.emergency;
+    const details = found.category || found.loc.status === 'found' || found.loc.status === 'ambiguous' || found.loc.status === 'area' || found.injury || found.emergency;
     const answered = yesNo(text) || pickNumber(text, 7);
+
+    // "Share my location" / "I'll show it on the map", said or typed: keep any problem mentioned in
+    // the same breath, then let the browser fetch the GPS fix or open the map. Not a failure.
+    const wantsGps = matchesAny(text, SHARE_LOCATION_TERMS);
+    const wantsMap = !wantsGps && matchesAny(text, MAP_TERMS);
+    if ((wantsGps || wantsMap) && (!s.place || step === 'readback' || step === 'correction')) {
+      if (found.category && !s.category) { s.category = found.category; s.extra = found.extra; }
+      if (found.injury) s.injury = true;
+      if (!PLACE_STEPS.includes(s.step) && s.category) s.step = 'place';
+      return reply(s, [prefix, line(s, wantsGps ? 'sharingLocation' : 'openingMap')].filter(Boolean).join(' '), [], wantsGps ? 'requestLocation' : 'pickOnMap');
+    }
 
     // A question or small talk with no complaint details ("explain the options", "who are you",
     // "namaste"): answer it, then pick up exactly where the conversation was. Not a failure.
@@ -337,8 +409,10 @@ module.exports = function createAgent(deps) {
       // A correction can come with the right details ("nahi, Assi Ghat ke paas hai").
       let changed = false;
       if (found.category && found.category !== s.category) { s.category = found.category; s.extra = found.extra; changed = true; }
-      if (found.place && found.place !== s.place) { s.place = found.place; s.placeSkipped = false; s.placeCandidates = []; changed = true; }
-      else if (!found.place && found.hints.length && (step === 'correction' || yesNo(text) === 'no')) { s.place = null; s.placeSkipped = false; s.placeCandidates = found.hints; changed = true; }
+      const loc = found.loc;
+      if (loc.status === 'found' && loc.place.name !== s.place?.name) { s.place = loc.place; s.placeSkipped = false; s.placeCandidates = []; changed = true; }
+      else if (loc.status === 'ambiguous') { s.place = null; s.placeSkipped = false; s.placeCandidates = loc.candidates; changed = true; }
+      else if (loc.status === 'area' && loc.area !== s.place?.area && (step === 'correction' || yesNo(text) === 'no')) { s.place = null; s.area = loc.area; s.areaPoint = loc.point; changed = true; }
       if (found.injury && !s.injury) { s.injury = true; changed = true; }
       const answer = await answerOf(text);
       if (step === 'readback' && answer === 'yes' && !changed) return submit(s);
@@ -354,7 +428,7 @@ module.exports = function createAgent(deps) {
         // "Yes" here means it was right after all: read it back again.
         if (answer === 'yes') return ask(s, 'readback', prefix);
         // "The place" / "the problem" without new details: clear that slot and ask for it again.
-        if (matchesAny(text, PLACE_WORDS)) { s.place = null; s.placeSkipped = false; s.placeCandidates = []; s.retries.place = 0; return ask(s, 'place', prefix); }
+        if (matchesAny(text, PLACE_WORDS)) { s.place = null; s.area = null; s.areaPoint = null; s.placeSkipped = false; s.placeCandidates = []; s.retries.place = 0; return ask(s, 'place', prefix); }
         if (matchesAny(text, PROBLEM_WORDS)) { s.category = null; s.extra = []; s.retries.category = 0; return ask(s, 'category', prefix); }
       }
       return failed(s, step, prefix);
@@ -373,10 +447,22 @@ module.exports = function createAgent(deps) {
         progress = true;
       }
     } else if (found.category && !s.category) { s.category = found.category; s.extra = found.extra; progress = true; }
-    if (found.place && found.place !== s.place) {
-      s.place = found.place; s.placeSkipped = false; s.placeCandidates = []; progress = true; placeAck = step !== 'complaint';
-    } else if (!s.place && found.hints.length && !s.placeCandidates.length) {
-      s.placeCandidates = found.hints; progress = true;
+    const loc = found.loc;
+    const placeOpen = !s.place || PLACE_STEPS.includes(step);
+    if (PLACE_STEPS.includes(step)) s.addressText.push(text); // kept on the ticket for the officer
+    const pick = step === 'placeConfirm' && (text.match(/^__cand:(\d+)$/)?.[1] ?? (pickNumber(text, s.placeCandidates.length) ? pickNumber(text, s.placeCandidates.length) - 1 : null));
+    if (pick !== null && pick !== false && s.placeCandidates[pick]) {
+      s.place = s.placeCandidates[pick]; s.placeCandidates = []; progress = true; placeAck = true;
+    } else if (placeOpen && loc.status === 'found') {
+      s.place = loc.place; s.placeSkipped = false; s.placeCandidates = []; progress = true; placeAck = step !== 'complaint';
+    } else if (placeOpen && loc.status === 'ambiguous') {
+      // In the "which one?" step, an area name picks the candidate in that area.
+      s.placeCandidates = loc.candidates; s.place = null; progress = true;
+    } else if (placeOpen && loc.status === 'area') {
+      const inArea = s.placeCandidates.find(c => c.area === loc.area);
+      if (inArea) { s.place = inArea; s.placeCandidates = []; placeAck = true; }
+      else if (s.area !== loc.area) { s.area = loc.area; s.areaPoint = loc.point; s.placeCandidates = []; }
+      progress = true;
     }
     if (found.injury && !s.injury) { s.injury = true; progress = true; }
 
@@ -387,18 +473,16 @@ module.exports = function createAgent(deps) {
       else { const context = classify(userText(s)); if (context !== 'other') s.category = context; }
       if (s.category) progress = true;
     }
-    if (step === 'place' && !s.place) {
-      const n = pickNumber(text, 5);
-      if (n) { s.place = placeByName(PLACE_ORDER[n - 1]); progress = true; placeAck = true; }
-      else if (matchesAny(text, OTHER_PLACE_TERMS)) { s.placeSkipped = true; progress = true; }
-    }
-    if (step === 'placeConfirm' && !s.place) {
-      const n = pickNumber(text, s.placeCandidates.length);
+    if (step === 'place' && !s.place && matchesAny(text, [...SKIP_PLACE_TERMS, ...OTHER_PLACE_TERMS]) && (s.retries.place || 0) >= 1) { s.placeSkipped = true; progress = true; }
+    if (step === 'placeConfirm' && !s.place && !progress) {
       const answer = await answerOf(text);
-      if (n) s.place = placeByName(s.placeCandidates[n - 1]);
-      else if (answer === 'yes' && s.placeCandidates.length === 1) s.place = placeByName(s.placeCandidates[0]);
-      else if (answer === 'no' || matchesAny(text, OTHER_PLACE_TERMS)) { s.placeCandidates = []; s.retries.place = 1; return ask(s, 'place', prefix, 'options'); }
-      if (s.place) { s.placeCandidates = []; progress = true; placeAck = true; }
+      // "Yes" to "Did you mean A or B?" means the first (best) suggestion.
+      if (answer === 'yes') { s.place = s.placeCandidates[0]; s.placeCandidates = []; progress = true; placeAck = true; }
+      else if (answer === 'no' || matchesAny(text, OTHER_PLACE_TERMS)) { s.placeCandidates = []; s.retries.place = 1; return ask(s, 'place', prefix, 'again'); }
+    }
+    if (step === 'placeLandmark' && !s.place && !progress) {
+      // "No landmark" / "don't know": the area is enough; the officer finds the exact spot.
+      if (yesNo(text) === 'no' || matchesAny(text, SKIP_PLACE_TERMS)) { s.place = areaPlace(s); progress = true; }
     }
     if (step === 'injury' && s.injury === null) {
       const answer = await answerOf(text);
@@ -411,7 +495,7 @@ module.exports = function createAgent(deps) {
       const lowConfidence = typeof confidence === 'number' && confidence > 0 && confidence < 0.6;
       if (lowConfidence) return failed(s, 'complaint', prefix, true);
     }
-    if (next === step && step !== 'complaint' && !progress) return failed(s, step, prefix);
+    if (next === step && step !== 'complaint' && !progress) return failed(s, step, prefix, false, loc.status === 'generic');
     // Acknowledge a newly given place before moving on, so the citizen hears it was understood.
     if (placeAck && s.place && next === 'injury') prefix = [prefix, line(s, 'gotPlace', { place: placeName(s, s.place) })].filter(Boolean).join(' ');
     return ask(s, next, prefix);
@@ -429,6 +513,27 @@ module.exports = function createAgent(deps) {
     }
     s.touched = Date.now();
     if (s.done) return reply(s, s.turns.at(-1)?.text || '');
+    if (event === 'location' && Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng))) {
+      // Shared GPS location or a pin dropped on the map: name it after the nearest landmark/road.
+      const lat = Number(body.lat), lng = Number(body.lng), gps = body.source === 'gps';
+      const mapChips = chips(LOCATION_CHIPS[s.lang].slice(1, 2), ['__map__']);
+      // Testing from another city (or a wrong fix): don't file a place outside Varanasi.
+      if (geo.metres(VARANASI_CENTRE, { lat, lng }) > VARANASI_RADIUS_M) return reply(s, line(s, 'locationOutside'), mapChips);
+      const near = geo.nearest(lat, lng);
+      const rough = gps && Number(body.accuracy) > ROUGH_LOCATION_M;
+      s.place = rough && near.area
+        ? { name: near.area, area: near.area, lat, lng, precision: 'area', source: `approximate browser location (±${Math.round(body.accuracy)} m)` }
+        : { name: near.landmark?.name || near.road?.name || near.area || 'Pinned location', area: near.area, lat, lng, precision: gps ? 'gps' : 'pin', source: gps ? 'shared GPS location' : 'pin on map' };
+      s.placeCandidates = []; s.placeSkipped = false;
+      s.turns.push({ role: 'user', text: `[${s.place.source}: ${lat.toFixed(5)}, ${lng.toFixed(5)}]`, at: new Date().toISOString() });
+      const ack = s.place.precision === 'area' ? line(s, 'gotArea', { area: s.place.area }) : line(s, 'gotPlace', { place: placeName(s, s.place) });
+      return ask(s, nextStep(s), ack);
+    }
+    if (event === 'locationFailed') {
+      // Permission refused, no GPS, or a timeout: offer the map, or the area name by voice.
+      const q = currentQuestion(s);
+      return reply(s, line(s, 'locationFailed'), chips(LOCATION_CHIPS[s.lang].slice(1, 2), ['__map__']).concat(q.options.filter(o => !o.value.startsWith('__'))));
+    }
     if (event === 'language' && SUPPORTED.includes(body.detected)) {
       // The citizen spoke another language than the recogniser expected: switch, ask to repeat.
       s.lang = body.detected;
