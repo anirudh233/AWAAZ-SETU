@@ -13,7 +13,7 @@
   const CATEGORY = { pothole: 'Pothole / road', water: 'Water', garbage: 'Garbage', streetlight: 'Streetlight', power: 'Power cut', drain: 'Drain', ration: 'Ration / pension', other: 'Other civic issue' };
   const STATUS = {
     idle: 'Tap the mic and start talking',
-    listening: 'Listening… speak now (tap to finish)',
+    listening: 'Listening… take your time. Tap the mic when you are done',
     transcribing: 'Converting your voice to text…',
     detecting: 'Checking which language you spoke…',
     thinking: 'Understanding…',
@@ -276,29 +276,47 @@
     return data;
   }
 
+  // How long to listen. The recogniser runs continuously, so a pause to think doesn't cut the
+  // citizen off; the turn ends after END_SILENCE_MS of quiet once they have spoken, if they never
+  // start within START_TIMEOUT_MS, or at MAX_TURN_MS. Tapping the mic ends it at once.
+  const END_SILENCE_MS = 2500, START_TIMEOUT_MS = 10000, MAX_TURN_MS = 60000;
   let recognition = null, heard = null;
   if (Recognition) {
     recognition = new Recognition();
-    recognition.continuous = false; recognition.interimResults = true; recognition.maxAlternatives = 1;
-    recognition.onstart = () => { chat.listening = true; setStatus('listening'); };
+    recognition.continuous = true; recognition.interimResults = true; recognition.maxAlternatives = 1;
+    recognition.onstart = () => {
+      chat.listening = true; setStatus('listening');
+      const h = heard; if (!h) return;
+      h.startedAt = h.lastHeard = Date.now();
+      clearInterval(h.timer);
+      h.timer = setInterval(() => {
+        const now = Date.now(), spoke = h.text || h.interim;
+        if ((spoke && now - h.lastHeard > END_SILENCE_MS) || now - h.startedAt > MAX_TURN_MS) { clearInterval(h.timer); try { recognition.stop(); } catch {} }
+        else if (!spoke && now - h.startedAt > START_TIMEOUT_MS) { clearInterval(h.timer); h.noSpeech = true; try { recognition.stop(); } catch {} }
+      }, 200);
+    };
     recognition.onresult = e => {
+      if (!heard) return;
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) { heard.text += (heard.text ? ' ' : '') + r[0].transcript; heard.confidence = r[0].confidence; }
         else interim += r[0].transcript;
       }
+      heard.interim = interim; heard.lastHeard = Date.now(); // still talking: keep listening
       showInterim(`${heard.text} ${interim}`.trim());
     };
     recognition.onerror = e => { if (heard) heard.error = e.error; };
     recognition.onend = async () => {
       chat.listening = false; clearInterim();
       const h = heard; heard = null;
+      if (h) clearInterval(h.timer);
       if (!h || h.cancelled) { h?.side?.cancel(); return; }
-      const text = h.text.trim();
+      // Words still "in progress" when we stopped count too.
+      const text = `${h.text} ${h.interim || ''}`.trim();
       if (!text) {
         h.side?.cancel();
-        if (h.error === 'no-speech') return callAgent({ event: 'silence' });
+        if (h.error === 'no-speech' || h.noSpeech) return callAgent({ event: 'silence' });
         if (h.error && h.error !== 'aborted') toast(SPEECH_ERRORS[h.error] || 'Speech input failed. You can type below instead.');
         return setStatus('paused');
       }
@@ -357,7 +375,7 @@
     }
     chat.listening = true; // claim the mic before the async recorder setup
     const lang = chat.recogLang;
-    heard = { text: '', confidence: 0, error: null, cancelled: false, side: null, lang };
+    heard = { text: '', interim: '', confidence: 0, error: null, cancelled: false, side: null, lang, timer: null };
     const h = heard;
     if (lidAvailable()) h.side = await startSideRecording();
     if (h.cancelled || heard !== h) { h.side?.cancel(); chat.listening = false; return; }
@@ -381,7 +399,8 @@
     const chunks = [], recorder = new MediaRecorder(stream);
     recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     // Pause detection: the quietest level in the first 0.4 s is the noise floor; speech is clearly
-    // louder. Stop 1.5 s after the last speech, after 30 s, or report silence after 8 s of nothing.
+    // louder. Same timing as the recogniser: END_SILENCE_MS after the last speech, MAX_TURN_MS in
+    // all, or report silence after START_TIMEOUT_MS of nothing.
     const ctx = new (window.AudioContext || window.webkitAudioContext)(), analyser = ctx.createAnalyser();
     analyser.fftSize = 2048; ctx.createMediaStreamSource(stream).connect(analyser);
     const buf = new Float32Array(analyser.fftSize), t0 = Date.now();
@@ -392,7 +411,7 @@
       const rms = Math.sqrt(sum / buf.length), t = Date.now();
       if (t - t0 < 400) { floor = Math.min(floor, rms); return; }
       if (rms > Math.max(0.012, Math.min(floor * 2.5, 0.05))) { spoke = true; lastLoud = t; }
-      if ((spoke && t - lastLoud > 1500) || t - t0 > 30000 || (!spoke && t - t0 > 8000)) recorder.state !== 'inactive' && recorder.stop();
+      if ((spoke && t - lastLoud > END_SILENCE_MS) || t - t0 > MAX_TURN_MS || (!spoke && t - t0 > START_TIMEOUT_MS)) recorder.state !== 'inactive' && recorder.stop();
     }, 100);
     recording = { recorder, cancelled: false };
     recorder.onstop = async () => {

@@ -26,6 +26,8 @@ const STT_TIMEOUT_MS = Number(process.env.STT_TIMEOUT_MS || 90000);
 const LID_URL = String(process.env.LID_URL || '').replace(/\/$/, '');
 const LID_TIMEOUT_MS = Number(process.env.LID_TIMEOUT_MS || 10000);
 const AGENT_LANGUAGES = 'hi,en,ta,bn,mr';
+// The agent's voice (Piper, in the local-models container). Empty = the browser's own voices.
+const TTS_URL = String(process.env.TTS_URL || '').replace(/\/$/, '');
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const now = () => new Date().toISOString();
 
@@ -288,8 +290,8 @@ async function getLanguageIdStatus() {
   try {
     const response = await probe(`${LID_URL}/health`, 3000);
     const data = await response.json();
-    if (data.lid_status === 'ready') return { ready: true, label: `whisper ${data.lid_model} ready` };
-    return { ready: false, label: `whisper ${data.lid_model} ${data.lid_status === 'error' ? 'failed to load' : 'loading'}` };
+    if (data.lid_status === 'ready') return { ready: true, label: `whisper ${data.lid_model} ready`, tts: data.tts || {} };
+    return { ready: false, label: `whisper ${data.lid_model} ${data.lid_status === 'error' ? 'failed to load' : 'loading'}`, tts: data.tts || {} };
   } catch {
     return { ready: false, label: 'off' };
   }
@@ -405,7 +407,23 @@ async function route(req, res) {
     // Language detection runs by default, so check it first, before the optional services.
     const lid = await getLanguageIdStatus();
     const [model, speech] = await Promise.all([getUnderstandingStatus(), getSpeechStatus()]);
-    return json(res, 200, { ok: true, places: geo.count, model, speech: speech.label, speechReady: speech.ready, languageId: lid.label, languageIdReady: lid.ready });
+    // Which languages the server voice can speak right now (the rest use the browser's voice).
+    const voices = TTS_URL ? Object.entries(lid.tts || {}).filter(([, s]) => s === 'ready').map(([l]) => l) : [];
+    return json(res, 200, { ok: true, places: geo.count, voices, model, speech: speech.label, speechReady: speech.ready, languageId: lid.label, languageIdReady: lid.ready });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/speak') {
+    // The agent's reply as audio: {text, lang} -> audio/wav from the local Piper voice.
+    if (!TTS_URL) return json(res, 503, { error: 'Server voice is not configured.' });
+    const body = await readBody(req);
+    try {
+      const response = await fetch(`${TTS_URL}/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(body.text || '').slice(0, 600), lang: body.lang }), signal: AbortSignal.timeout(8000) });
+      if (!response.ok) return json(res, response.status === 503 ? 503 : 422, await response.json().catch(() => ({ error: 'Voice unavailable' })));
+      const audio = Buffer.from(await response.arrayBuffer());
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'private, max-age=86400' });
+      return res.end(audio);
+    } catch (error) {
+      return json(res, 503, { error: `Voice unavailable: ${error.message}` });
+    }
   }
   if (req.method === 'POST' && url.pathname === '/api/detect-language') {
     // Which of the agent's languages is being spoken in this clip (no transcription).

@@ -23,8 +23,8 @@ Open **<http://localhost:3000>** in **Chrome or Edge** and allow microphone acce
 > **Browser support for voice:** Chrome and Edge work out of the box. Firefox has no built-in speech recognition, so it needs the optional `ai` profile below. In Brave and in browsers built into editors (such as Cursor's), the browser's speech recognition doesn't work, so use Chrome or Edge, or type: every step also works by typing or tapping the answer buttons.
 
 - **No `.env` file, no API keys, no paid services.** Everything runs on your machine.
-- **First start:** about 1–2 minutes to build (measured: 75 s with base images cached). The page opens a few seconds after the containers start. Two small open-source models (~265 MB) then download in the background and are ready about 90 seconds later; until then the agent uses its built-in keyword rules.
-- **Memory:** about 0.8 GB in total (app ~60 MB, models ~750 MB).
+- **First start:** about 2 minutes to build. The page opens a few seconds after the containers start. The open-source models and voices (~625 MB) then download in the background and are ready about 1.5 minutes later; until then the agent uses its built-in keyword rules and the browser's own voice.
+- **Memory:** about 1.6 GB in total (app ~60 MB, models and voices ~1.5 GB).
 - **Reset demo ↻** (top right) clears the conversation and restores the seeded tickets.
 - To stop: `Ctrl+C`, then `docker compose down`. Add `-v` to also delete the saved data and downloaded models.
 - **Optional:** `docker compose --profile ai up --build` adds **Whisper large-v3-turbo** (~1.6 GB) to transcribe speech on the machine itself, for browsers without built-in speech recognition. Not needed in Chrome or Edge.
@@ -51,6 +51,10 @@ The demo town is **Varanasi**, seeded with 4 open issues. A pothole at **Hanuman
 **3. Ask about it later**
 
 6. Tap the mic and ask *"AS-1001 ka kya hua?"* ("what happened to AS-1001?") or *"meri shikayat kahan tak pahunchi?"* ("how far has my complaint got?"). The agent tells you the status, the number of reporters and the deadline, in your language, and offers an appeal if it is overdue.
+
+**4. See it in public**
+
+7. Open the **🏛 Public** tab: the city's report card updates live. AS-1001 now shows under *Escalated*, the "not fixed" answer counts as a *false closure caught*, and the ward table shows which wards have overdue work.
 
 **More things to try**
 - **Give it less:** *"bhaiya road pe bahut bada gaddha hai"* ("brother, there's a big pothole on the road"). It asks where, then whether anyone was hurt.
@@ -89,6 +93,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | 💬 **A real conversation** | The agent asks only for what is missing (the problem, the place, whether anyone was hurt), acknowledges what it understood, reads the complaint back and waits for a spoken yes or no before filing. It answers questions and small talk, accepts corrections and changes of mind, keeps two problems mentioned together, and uses earlier turns as context. Unclear audio, silence and repeated misunderstandings each have a defined response, ending with a hand-off to staff |
 | 🌐 **Five languages, detected from the voice** | Hindi, Hinglish, English, Tamil, Bengali and Marathi. A small local Whisper model identifies the spoken language each turn; the agent switches and replies in that language. Every reply is pre-written in all five languages, so answers are instant and never mistranslated |
 | 🎙 **Hands-free voice** | The agent speaks, then the mic opens by itself; tap to interrupt. Speech-to-text uses the browser's recogniser (Chrome/Edge). Answer buttons and typing work at every step |
+| 🔊 **A clear voice on every device** | The agent speaks with **Piper**, an open-source neural voice running locally, in all five languages (Hindi, Tamil, Bengali, Marathi and English voices). Replies are spoken sentence by sentence, the next one prepared while the current one plays; repeated lines are cached and play instantly. If a voice isn't ready, the device's own voice takes over |
 | 🧠 **Understanding** | Multilingual keyword rules (with the misspellings speech recognition really produces, e.g. "portal" for pothole) decide first. When no keyword matches, **multilingual-e5-small** (118M parameters, ~10 ms) picks the closest of example complaints in all five languages, screens out chit-chat, and understands yes/no answers such as "you got it right" |
 | 🚨 **Emergencies and injuries** | *aag*, *live wire*, *तार गिर* or *accident* trigger "call 112" and a Critical ticket; *chot lagi*, *गिर गया*, *injured* mark an injury, which raises priority |
 
@@ -199,12 +204,13 @@ flowchart LR
 │   ├── index.html       # Citizen screen + officer desk (single page)
 │   ├── chat.js          # Voice chat: hands-free loop, barge-in, language detection, location sharing
 │   ├── phone.js         # The resident's phone: rings, speaks the call, listens for yes/no
-│   ├── voice.js         # Text to speech with the device's voices, interruptible
+│   ├── voice.js         # The agent's voice: server (Piper) audio sentence by sentence, device voice as fallback
 │   └── vendor/leaflet/  # Leaflet 1.9.4 (BSD), bundled so no CDN is needed
 ├── stt/
 │   ├── server.py        # Local models service: Whisper (language ID / transcribe) + /classify
 │   ├── nlu.py           # multilingual-e5-small via ONNX Runtime: nearest-example classification
 │   ├── nlu_examples.json # Example sentences per category and yes/no, in 5 languages + Hinglish
+│   ├── tts.py           # Piper text to speech: the agent's voice in 5 languages, cached
 │   └── Dockerfile       # python:3.11-slim + faster-whisper; models kept in a volume
 ├── Dockerfile           # node:20-slim, runs as the non-root node user
 ├── docker-compose.yml   # App on port 3000 + local-models; large Whisper behind the optional "ai" profile
@@ -281,7 +287,7 @@ This is why live conversation uses the browser's fast recogniser, with large-v3-
 
 1. **Real channels.** A missed-call number and WhatsApp voice notes for filing, and real outbound voice calls (the same scripted agent) for updates, verification and appeals.
 2. **Better speech for dialects.** Whisper models fine-tuned on Indian languages and dialects such as Bhojpuri (e.g. AI4Bharat), tested on recordings of real residents.
-3. **Officer tools.** Ward boundaries on the map, photo evidence before and after repairs, the resident's voice clip on each ticket, and a public ward-level transparency page.
+3. **Officer tools.** Ward boundaries on the map, photo evidence before and after repairs, the resident's voice clip on each ticket, and ward-level report cards sent to councillors each week.
 4. **More cities.** The gazetteer builder works for any city from OpenStreetMap; adding a city is a data build, not new code.
 5. **Pilot.** One partner town of about 1 lakh residents, targeting 1,000 voice complaints in 3 months. We'll measure first-time users, unaided completion in noisy settings, dialect accuracy, false closures caught by voice verification, time to a confirmed repair, and the share of residents who say the issue was actually fixed (target: above the national ~6 in 10).
 

@@ -78,14 +78,31 @@
     buttons([[yes, 'phone-answer', () => send(yes)], [no, 'phone-decline', () => send(no)], ['End', 'phone-end', () => close()]]);
     if (!Recognition) { status('Tap an answer'); return; }
     stopListening();
-    recog = new Recognition(); recog.lang = LOCALES[call.language] || 'hi-IN'; recog.interimResults = false; recog.continuous = false;
-    let heard = '';
-    recog.onresult = e => { heard = e.results[0][0].transcript; };
-    recog.onend = () => { recog = null; if (current !== call) return; if (heard) send(heard); else status('Didn’t hear that. Tap an answer, or tap 🎙 to speak again.'), buttons([[yes, 'phone-answer', () => send(yes)], [no, 'phone-decline', () => send(no)], ['🎙', 'phone-end', askYesNo]]); };
-    recog.onerror = () => {};
-    try { recog.start(); status('Listening… say yes or no'); } catch { status('Tap an answer'); }
+    // Continuous listening, so "nahi… abhi bhi gaddha hai" isn't cut off at the pause: the answer
+    // ends after 2 s of quiet once the resident has spoken, or after 8 s if they say nothing.
+    const r = recog = new Recognition(); r.lang = LOCALES[call.language] || 'hi-IN'; r.interimResults = true; r.continuous = true;
+    let heard = '', interim = '', last = Date.now();
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      if (((heard || interim) && now - last > 2000) || (!heard && !interim && now - started > 8000) || now - started > 30000) { clearInterval(timer); try { r.stop(); } catch {} }
+    }, 200);
+    r.onresult = e => {
+      interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) heard += ` ${e.results[i][0].transcript}`; else interim += e.results[i][0].transcript; }
+      last = Date.now(); status(`“${`${heard} ${interim}`.trim()}”`);
+    };
+    r.onend = () => {
+      clearInterval(timer); if (recog === r) recog = null;
+      if (current !== call || r.aborted) return;
+      const answer = `${heard} ${interim}`.trim();
+      if (answer) send(answer);
+      else status('Didn’t hear that. Tap an answer, or tap 🎙 to speak again.'), buttons([[yes, 'phone-answer', () => send(yes)], [no, 'phone-decline', () => send(no)], ['🎙', 'phone-end', askYesNo]]);
+    };
+    r.onerror = () => {};
+    try { r.start(); status('Listening… say yes or no'); } catch { clearInterval(timer); status('Tap an answer'); }
   }
-  function stopListening() { try { recog?.abort(); } catch {} recog = null; }
+  function stopListening() { if (recog) { recog.aborted = true; try { recog.abort(); } catch {} } recog = null; }
 
   async function send(text) {
     const call = current; if (!call) return;

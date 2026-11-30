@@ -7,6 +7,7 @@ services:
       PORT: 3000
       LID_URL: http://local-models:8000
       NLU_URL: http://local-models:8000
+      TTS_URL: http://local-models:8000
       # Optional heavy transcriber, started only with: docker compose --profile ai up
       STT_URL: http://stt:8000
     volumes:
@@ -14,10 +15,11 @@ services:
       - awaaz-data:/app/data
     restart: unless-stopped
 
-  # Small local models, on by default (~265 MB downloaded on first start, ~800 MB RAM):
+  # Small local models, on by default (~625 MB downloaded in the background on first start):
   #  - Whisper base: detects which language the citizen is speaking (~1 s per turn)
   #  - multilingual-e5-small (118M parameters): understands what the complaint is about and
   #    answers like "you got it right" (~10 ms per sentence)
+  #  - Piper voices: clear, natural speech for the agent in all five languages (~0.6 s per sentence)
   # The app starts without waiting for them and uses its keyword rules until they are ready.
   local-models:
     build: ./stt
@@ -27,7 +29,7 @@ services:
     volumes:
       - whisper-models:/models
     # A cap keeps a model from exhausting Docker's VM (which crashes the whole engine).
-    mem_limit: 1500m
+    mem_limit: 2500m
     restart: unless-stopped
 
   # Optional: Whisper large-v3-turbo (~1.6 GB download, ~1.2 GB RAM) transcribes speech on the
@@ -40,6 +42,7 @@ services:
     environment:
       WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
       EMBED_MODEL: none
+      TTS: "off"
     volumes:
       - whisper-models:/models
     mem_limit: 1800m
