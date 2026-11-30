@@ -119,9 +119,11 @@
 
   // ---------- talking to the agent ----------
   async function callAgent(payload) {
+    const epoch = chat.epoch; // a reply that arrives after "Reset demo" is dropped
     chat.busy = true; setStatus('thinking'); showTyping(true); renderOptions([]);
     try {
       const data = await api('/api/chat', { method: 'POST', body: JSON.stringify({ sessionId: chat.sessionId, language: selectedLanguage(), ...payload }) });
+      if (epoch !== chat.epoch) return;
       showTyping(false);
       await agentTurn(data);
       chat.busy = false;
@@ -137,7 +139,7 @@
     // Without voice-based detection (or after typing), listen next in the language just used.
     if (!lidAvailable() || chat.typed) chat.recogLang = chat.lang;
     const hasVoice = window.AwaazVoice?.hasVoice(chat.lang);
-    bubble('agent', data.reply, hasVoice === false ? `${NAMES[chat.lang] || ''} · no ${NAMES[chat.lang] || ''} voice on this device, shown as text` : NAMES[chat.lang]);
+    bubble('agent', data.reply, hasVoice === false ? `${NAMES[chat.lang] || ''} · text only` : NAMES[chat.lang]);
     renderSlots(data.slots); renderOptions(data.options);
     if (!data.done) showLivePlace(data.slots);
     if (data.done) showOutcome(data);
@@ -288,8 +290,7 @@
   }
 
   async function handleHeard(text, confidence, blob, recogLang) {
-    const pct = confidence ? ` · ${Math.round(confidence * 100)}% sure` : '';
-    let meta = `${NAMES[recogLang]} recogniser${pct}`;
+    let meta = NAMES[recogLang] || '';
     let detected = null;
     // A word or two ("haan", "2") is too short to identify a language reliably, and once two turns
     // have confirmed the language, skip detection so later turns have no extra delay.
@@ -299,7 +300,7 @@
       detected = await detectSpokenLanguage(blob);
     }
     if (detected) {
-      meta += ` · detected ${NAMES[detected.language]} ${Math.round(detected.probability * 100)}%`;
+      meta = NAMES[detected.language] || meta;
       if (detected.language === recogLang) { chat.lidConfirmed++; $('detectedLang').textContent = `Detected: ${NAMES[recogLang]}`; }
       // The small model can be wrong, so only override a recogniser that looks unsure of itself,
       // unless the model is very sure. A clear Hindi transcript isn't discarded on a weak "English".
@@ -315,11 +316,11 @@
             try {
               const data = await transcribeWithWhisper(blob, detected.language);
               clearInterim();
-              if (data.text?.trim()) return sendUser(data.text.trim(), data.text.trim(), { heardLanguage: detected.language, meta: `${NAMES[detected.language]} · detected, re-transcribed by Whisper (local)` });
+              if (data.text?.trim()) return sendUser(data.text.trim(), data.text.trim(), { heardLanguage: detected.language, meta: NAMES[detected.language] });
             } catch { clearInterim(); }
           }
           // No local transcriber: switch the recogniser and ask again, in the detected language.
-          bubble('user', text, `${meta} · switching recogniser to ${NAMES[detected.language]}`);
+          bubble('user', text, meta);
           return callAgent({ event: 'language', detected: detected.language });
         }
         toast(`Detected ${NAMES[detected.language]}`);
@@ -389,7 +390,7 @@
         const text = (data.text || '').trim();
         if (!text) return callAgent({ event: 'silence' });
         if (NAMES[data.language]) { chat.recogLang = data.language; $('detectedLang').textContent = `Detected: ${NAMES[data.language]}`; }
-        sendUser(text, text, { speechLanguage: data.language, heardLanguage: NAMES[data.language] ? data.language : undefined, meta: `${NAMES[data.language] || data.language || ''} · detected and transcribed by Whisper (local)` });
+        sendUser(text, text, { speechLanguage: data.language, heardLanguage: NAMES[data.language] ? data.language : undefined, meta: NAMES[data.language] || '' });
       } catch (e) { clearInterim(); toast(e.message); setStatus('paused'); }
     };
     chat.listening = true; recorder.start(250); setStatus('listening');
@@ -420,6 +421,15 @@
     if (picked !== 'auto') { chat.lang = picked; chat.recogLang = picked; chat.lidConfirmed = 0; }
     $('detectedLang').textContent = picked === 'auto' ? 'Detecting automatically' : `Starting in ${NAMES[picked]}, auto-detect on`;
   });
+  // "Reset demo": stop talking and listening, forget the conversation, back to the start screen.
+  window.awaazResetChat = () => {
+    chat.epoch = (chat.epoch || 0) + 1;
+    window.AwaazVoice?.stop(); stopListening(true); releaseMic(); clearInterim(); showTyping(false);
+    reset();
+    Object.assign(chat, { active: false, handsFree: false, busy: false, listening: false, typed: false, lang: selectedLanguage() === 'auto' ? 'hi' : selectedLanguage() });
+    $('chatInput').value = '';
+    setStatus('idle');
+  };
   setStatus('idle'); renderSlots(null);
   $('detectedLang').textContent = 'Detecting automatically';
 })();

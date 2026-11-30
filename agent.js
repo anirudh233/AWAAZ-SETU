@@ -548,5 +548,5 @@ module.exports = function createAgent(deps) {
     return onMessage(s, text, typeof body.confidence === 'number' ? body.confidence : undefined);
   }
 
-  return { handle, detectLanguage, yesNo, pickNumber };
+  return { handle, reset: () => sessions.clear(), detectLanguage, yesNo, pickNumber };
 };

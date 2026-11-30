@@ -412,7 +412,7 @@ async function route(req, res) {
     req.on('close', () => liveClients.delete(res));
     return;
   }
-  if (req.method === 'POST' && url.pathname === '/api/reset') { db = seed(); saveDb(db); return json(res, 200, { ok: true }); }
+  if (req.method === 'POST' && url.pathname === '/api/reset') { db = seed(); agent.reset(); saveDb(db); return json(res, 200, { ok: true }); }
   if (req.method === 'POST' && url.pathname === '/api/tickets') {
     const body = await readBody(req);
     if (typeof body.description !== 'string' || body.description.trim().length < 5) return json(res, 400, { error: 'Please describe the issue in a few words.' });
