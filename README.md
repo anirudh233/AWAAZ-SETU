@@ -2,9 +2,9 @@
 
 **Report a civic problem by speaking, in your own language, and have it followed until it is actually fixed.**
 
-![Awaaz Setu: on the right, a resident's Hindi report about garbage at Assi Ghat is added to an existing ticket and pinned on the map; on the left, the ward officer desk lists complaints by priority with a live OpenStreetMap complaint map](docs/awaaz-setu.png)
+![Awaaz Setu. Left: the Side by side view. A resident reports in Hindi that there is a big pothole in front of Hanuman Mandir and a child fell; the agent fills in problem, place, injury and language, reads the complaint back, and after "हाँ" adds it to ticket AS-1001, now 50 residents. The officer desk shows AS-1001 as Critical with a due-time countdown, next to the Active filter, the +3 days demo button and the priority sort. A floating call card shows the resident's phone ringing with Answer and Decline buttons. Right: the same conversation on a phone, with the mic, Stop listening, a reply box with Send, the filed-ticket card and the report pinned on an OpenStreetMap map.](docs/awaaz-setu.png)
 
-<sub>Screenshot of an earlier build with demo data. The citizen side is now a spoken conversation with the Awaaz Setu voice agent.</sub>
+<sub>Real screenshots of the current build with demo data (the conversation was typed; speaking works the same way).</sub>
 
 Today people report potholes, garbage, broken streetlights and water problems by typing into grievance portals such as CPGRAMS. Awaaz Setu lets them **say it instead**. A voice agent talks with them in Hindi, Hinglish, English, Tamil, Bengali or Marathi, works out what the problem is and exactly where it is anywhere in Varanasi, groups it with reports from neighbours, and sends it to the right department with a deadline. Then it **keeps following up**: it calls residents when the status changes, asks them by voice whether the repair really happened, reopens the complaint if it didn't, and offers an appeal when a deadline is missed.
 
@@ -19,6 +19,8 @@ docker compose up --build
 ```
 
 Open **<http://localhost:3000>** in **Chrome or Edge** and allow microphone access.
+
+> **Browser support for voice:** Chrome and Edge work out of the box. Firefox has no built-in speech recognition, so it needs the optional `ai` profile below. In Brave and in browsers built into editors (such as Cursor's), the browser's speech recognition doesn't work, so use Chrome or Edge, or type: every step also works by typing or tapping the answer buttons.
 
 - **No `.env` file, no API keys, no paid services.** Everything runs on your machine.
 - **First start:** about 1–2 minutes to build (measured: 75 s with base images cached). The page opens a few seconds after the containers start. Two small open-source models (~265 MB) then download in the background and are ready about 90 seconds later; until then the agent uses its built-in keyword rules.
@@ -37,7 +39,7 @@ The demo town is **Varanasi**, seeded with 4 open issues. A pothole at **Hanuman
 > Use the **⇆ Side by side** tab to see the citizen screen and the officer desk together. The resident's "phone" rings in the corner of the same window.
 
 **1. Report by voice (citizen side)**
-1. Tap the **🎙 mic**. The agent greets you aloud and listens. Say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"* ("there's a big pothole in front of Hanuman Mandir; a child fell yesterday").
+1. Leave the language on **🌐 Auto detect** (or pick a starting language), then tap the **🎙 mic**. The agent greets you aloud and listens. Say: *"हनुमान मंदिर के सामने बड़ा गड्ढा है, कल एक बच्चा गिर गया"* ("there's a big pothole in front of Hanuman Mandir; a child fell yesterday").
 2. It reads it back: *"मैंने समझा: हनुमान मंदिर के पास सड़क का गड्ढा। किसी को चोट भी लगी है। क्या यह सही है?"* ("Here's what I understood: a pothole near Hanuman Mandir. Someone was hurt. Is that correct?"). Say **"हाँ"** ("yes"). Your report joins **AS-1001** (now 50 residents, **Critical** priority), and the officer desk updates instantly.
 
 **2. Follow-up calls (officer side, then the resident's phone)**
@@ -96,7 +98,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 |---|---|
 | 🗺 **Every named place in the city, offline** | A bundled gazetteer of **~3,000 places from OpenStreetMap**: 154 mohallas, temples, ghats, roads, schools, hospitals, shops and stations, plus PIN-code areas. No internet or API key needed to search it |
 | 🔤 **Any script, any spelling** | Devanagari, Bengali and Tamil are transliterated and matched by sound ("हनुमान मंदिर" = "hanumaan mandir"; "தசாஸ்வமேத்" = Dashashwamedh), with typo tolerance and Marathi word endings ("गेटजवळ" = "near the gate") |
-| ❓ **Clarifying questions** | Several matches → *"Did you mean BHU Gate or Banaras Hindu University?"* (with numbered pins). Only an area → *"Okay, in Sigra. Any temple, school or shop nearby?"*. Only "temple" or "ghat" → *"Which one?"*. Not found → *"Tell me the mohalla or PIN code."* |
+| ❓ **Clarifying questions** | Several matches → *"Did you mean BHU Gate or Banaras Hindu University?"* (with numbered pins). Only an area → *"Okay, in Sigra. Is there a temple, school, shop or road name nearby?"*. Only "temple" or "ghat" → *"Which one?"*. Not found → *"Please tell me the mohalla or area name, or the PIN code."* |
 | 🛟 **Fallbacks** | Online OpenStreetMap address search → 📍 share GPS location (by button or by voice) → 🗺 tap the map → file with the area only → "Location needs review" with an officer call-back. The citizen's own description of the place is always kept on the ticket. Locations outside Varanasi, or rough laptop locations, are handled sensibly |
 
 **The officer's side and following up**
@@ -110,6 +112,7 @@ Daily wage workers, homemakers, elderly pensioners and small shopkeepers in smal
 | ✅ **Voice verification of repairs** | When the officer marks a ticket *Resolved*, residents are asked *"Is it really fixed?"*. "No" reopens it with their spoken reply as evidence; "yes" closes it; "pata nahi" ("don't know") is asked again |
 | ⏱ **Deadlines and appeals** | Countdown on every open ticket. A missed deadline makes the phone ring with an appeal offer; a spoken "haan" escalates to a senior officer and generates an appeal letter with the timeline, evidence and recorded consent |
 | 🔎 **"Where's my complaint?" by voice** | Ask with a ticket number (spoken, typed, or in Devanagari digits) or just "my complaint": the agent reads the status, reporters and deadline, and offers an appeal if overdue |
+| 🧰 **Officer controls** | Filter **Active** / **All, incl. closed**; sort by priority, residents or latest report; due-time countdowns. Each ticket has **Assigned / In progress / Resolved**, a manual **Citizen says "not fixed"** (once resolved), **Generate appeal** / **View appeal letter**, and **CPGRAMS draft**. The call log lists every call and its outcome |
 | 🏛 **CPGRAMS mode** | For cities that aren't partners, drafts one combined complaint for a Common Service Centre operator to submit on the national portal |
 
 ---
@@ -134,10 +137,12 @@ flowchart LR
     end
 
     LM["local-models container<br/>Whisper base (language ID)<br/>multilingual-e5-small (meaning)"]
+    STT["stt container (optional, --profile ai)<br/>Whisper large-v3-turbo"]
     DB[("data/db.json<br/>Docker volume")]
 
     MIC --> CHAT -- "/api/chat" --> AGT
     MIC -- "/api/detect-language" --> LM
+    CHAT -. "/api/transcribe (Firefox)" .-> STT
     AGT --> RULES
     AGT <--> LM
     AGT <--> GEO
@@ -223,7 +228,7 @@ flowchart LR
 
 | Dependency | Used for | Cost | If it becomes unavailable |
 |---|---|---|---|
-| Browser speech recognition (Chrome/Edge) | Speech to text | Free, no key | Optional local Whisper takes over; residents can always type or tap answers |
+| Browser speech recognition (Chrome/Edge) | Speech to text | Free, no key | In Firefox, the optional local Whisper (`--profile ai`) transcribes instead. Residents can always type or tap answers |
 | Browser `speechSynthesis` | The agent's voice | Free, on the device | Every reply is also shown on screen |
 | Whisper base (open-weight, MIT) | Detecting the spoken language | Free, local, ~250 MB RAM | The language comes from the transcript and the picker |
 | multilingual-e5-small (open-weight, MIT), ONNX Runtime | Understanding complaints no keyword covers; yes/no backup | Free, local, ~10 ms per sentence | Keyword rules decide alone; unclear complaints get numbered options |
@@ -264,7 +269,8 @@ This is why live conversation uses the browser's fast recogniser, with large-v3-
 
 - **Calls are simulated** in the browser (the phone panel) and the call log; no real phone calls, SMS or WhatsApp messages are sent.
 - The agent's replies are **scripted**, not generated: reliable and instant in five languages, but it won't chat about unrelated topics.
-- Browser speech recognition needs Chrome or Edge and an internet connection. Many devices have no Tamil, Bengali or Marathi voice; those replies are shown as text (Edge's online voices cover all five).
+- Voice input works in Chrome and Edge (their speech recognition needs an internet connection). Firefox needs the optional `ai` profile. In Brave and editor-built-in browsers such as Cursor's, the browser's recogniser fails and the agent asks you to type instead.
+- Many devices have no Tamil, Bengali or Marathi voice for the agent's replies; those are shown as text (Edge's online voices cover all five).
 - Language detection and accuracy figures come from synthetic voices and sentences we wrote; real residents in noisy streets will be harder.
 - OpenStreetMap is thin on small galis and some well-known areas (e.g. Maidagin). Those fall back to the area, GPS, a map tap or an officer call-back.
 - Browsers only share GPS location on `localhost` or HTTPS; elsewhere the agent falls back to the map.
