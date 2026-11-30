@@ -53,7 +53,13 @@
   }
 
   function close(delay = 0) {
-    setTimeout(() => { ring(false); stopListening(); el.hidden = true; el.classList.remove('ringing'); current = null; window.refresh?.(); }, delay);
+    setTimeout(() => {
+      ring(false); stopListening(); el.hidden = true; el.classList.remove('ringing'); current = null; window.refresh?.();
+      // A call that arrived during this one (e.g. "your complaint was escalated", placed the moment she
+      // agrees to the appeal) was skipped because a call was active. refresh() won't redraw unchanged data,
+      // so check the calls the page already has, after a short pause.
+      setTimeout(() => window.awaazPhone?.check(typeof state !== 'undefined' ? state.calls : []), 1500);
+    }, delay);
   }
 
   async function decline() {
