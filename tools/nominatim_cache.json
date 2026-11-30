@@ -1,0 +1,877 @@
+{
+"Godowlia Chowk, Varanasi": [],
+"Maidagin, Varanasi": [],
+"Dashashwamedh Ghat, Varanasi": [],
+"Manikarnika Ghat, Varanasi": [
+{
+"place_id": 243467688,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 1538127100,
+"lat": "25.3107682",
+"lon": "83.0140210",
+"class": "tourism",
+"type": "attraction",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "tourism",
+"name": "Manikarnika Ghat",
+"display_name": "Manikarnika Ghat, exit(kashi temple), Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3107182",
+"25.3108182",
+"83.0139710",
+"83.0140710"
+]
+}
+],
+"Assi Ghat, Varanasi": [
+{
+"place_id": 243099144,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 11690114769,
+"lat": "25.2890417",
+"lon": "83.0069736",
+"class": "tourism",
+"type": "attraction",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "tourism",
+"name": "Assi Ghat",
+"display_name": "Assi Ghat, Assi Ghat Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 222005, India",
+"boundingbox": [
+"25.2889917",
+"25.2890917",
+"83.0069236",
+"83.0070236"
+]
+}
+],
+"Harishchandra Ghat, Varanasi": [
+{
+"place_id": 243422504,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 1538127091,
+"lat": "25.2983149",
+"lon": "83.0071904",
+"class": "tourism",
+"type": "attraction",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "tourism",
+"name": "Harishchandra Ghat",
+"display_name": "Harishchandra Ghat, Harish Chandra Ghat Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 222005, India",
+"boundingbox": [
+"25.2982649",
+"25.2983649",
+"83.0071404",
+"83.0072404"
+]
+}
+],
+"Kedar Ghat, Varanasi": [
+{
+"place_id": 240413678,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 988809596,
+"lat": "25.2990503",
+"lon": "83.0072819",
+"class": "tourism",
+"type": "attraction",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "tourism",
+"name": "Kedar Ghat",
+"display_name": "Kedar Ghat, Harish Chandra Ghat Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 222005, India",
+"boundingbox": [
+"25.2990003",
+"25.2991003",
+"83.0072319",
+"83.0073319"
+]
+}
+],
+"Raj Ghat, Varanasi": [
+{
+"place_id": 240417208,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 1538127119,
+"lat": "25.3234066",
+"lon": "83.0310405",
+"class": "tourism",
+"type": "attraction",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "tourism",
+"name": "Raj Ghat",
+"display_name": "Raj Ghat, Rabindranath Tagore Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3233566",
+"25.3234566",
+"83.0309905",
+"83.0310905"
+]
+}
+],
+"Kashi Vishwanath Temple, Varanasi": [
+{
+"place_id": 243405466,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 1231838840,
+"lat": "25.3108219",
+"lon": "83.0106679",
+"class": "amenity",
+"type": "place_of_worship",
+"place_rank": 30,
+"importance": 0.4470740930560703,
+"addresstype": "amenity",
+"name": "Kashi Vishwanath Temple",
+"display_name": "Kashi Vishwanath Temple, Tripura Bhairwi, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3106267",
+"25.3110138",
+"83.0102954",
+"83.0110386"
+]
+}
+],
+"Sankat Mochan Hanuman Temple, Varanasi": [
+{
+"place_id": 241033131,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 293212713,
+"lat": "25.2821387",
+"lon": "82.9999810",
+"class": "amenity",
+"type": "place_of_worship",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "amenity",
+"name": "संकट मोचन हनुमान मंदिर",
+"display_name": "संकट मोचन हनुमान मंदिर, Sankat Mochan Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221005, India",
+"boundingbox": [
+"25.2820887",
+"25.2821887",
+"82.9999310",
+"83.0000310"
+]
+}
+],
+"Durga Mandir Durgakund, Varanasi": [],
+"Tulsi Manas Mandir, Varanasi": [],
+"Kaal Bhairav Temple, Varanasi": [],
+"Banaras Hindu University, Varanasi": [
+{
+"place_id": 243398192,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 26681638,
+"lat": "25.2663747",
+"lon": "82.9904648",
+"class": "amenity",
+"type": "university",
+"place_rank": 30,
+"importance": 0.48892975400351835,
+"addresstype": "amenity",
+"name": "Banaras Hindu University",
+"display_name": "Banaras Hindu University, Electronics Department  Road, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221005, India",
+"boundingbox": [
+"25.2522494",
+"25.2806292",
+"82.9811019",
+"83.0097296"
+]
+}
+],
+"BHU Main Gate, Lanka, Varanasi": [],
+"Lanka, Varanasi": [
+{
+"place_id": 242858288,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4188950949,
+"lat": "25.2810922",
+"lon": "82.9988377",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Lanka",
+"display_name": "Lanka, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 222005, India",
+"boundingbox": [
+"25.2710922",
+"25.2910922",
+"82.9888377",
+"83.0088377"
+]
+}
+],
+"Varanasi Junction railway station": [
+{
+"place_id": 242969810,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 26753079,
+"lat": "25.3275678",
+"lon": "82.9862450",
+"class": "railway",
+"type": "station",
+"place_rank": 30,
+"importance": 0.4255759689944641,
+"addresstype": "railway",
+"name": "Varanasi Junction",
+"display_name": "Varanasi Junction, GT Road, Banaras Ghats, Cantonment, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221002, India",
+"boundingbox": [
+"25.3251945",
+"25.3299145",
+"82.9832574",
+"82.9903060"
+]
+}
+],
+"Banaras railway station Manduadih": [
+{
+"place_id": 243023662,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 7595524201,
+"lat": "25.2992430",
+"lon": "82.9710513",
+"class": "railway",
+"type": "station",
+"place_rank": 30,
+"importance": 0.37397891556421264,
+"addresstype": "railway",
+"name": "Banaras (Manduadih)",
+"display_name": "Banaras (Manduadih), SH74, Banaras Ghats, Bhullanpur, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221009, India",
+"boundingbox": [
+"25.2942430",
+"25.3042430",
+"82.9660513",
+"82.9760513"
+]
+}
+],
+"Varanasi City railway station": [
+{
+"place_id": 243363921,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 7620826935,
+"lat": "25.3343367",
+"lon": "83.0142751",
+"class": "railway",
+"type": "station",
+"place_rank": 30,
+"importance": 0.38057472762224825,
+"addresstype": "railway",
+"name": "Varanasi City",
+"display_name": "Varanasi City, GT Road, Banaras Ghats, Pilokothi, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3293367",
+"25.3393367",
+"83.0092751",
+"83.0192751"
+]
+}
+],
+"Sigra, Varanasi": [
+{
+"place_id": 243069113,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4180936196,
+"lat": "25.3112567",
+"lon": "82.9852117",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.12743869505990896,
+"addresstype": "locality",
+"name": "Sigra",
+"display_name": "Sigra, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221010, India",
+"boundingbox": [
+"25.3012567",
+"25.3212567",
+"82.9752117",
+"82.9952117"
+]
+}
+],
+"Lahurabir, Varanasi": [
+{
+"place_id": 243767435,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4181146808,
+"lat": "25.3213556",
+"lon": "83.0017917",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Lahurabir",
+"display_name": "Lahurabir, Banaras Ghats, Cantonment, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3113556",
+"25.3313556",
+"82.9917917",
+"83.0117917"
+]
+}
+],
+"Chowk, Varanasi": [
+{
+"place_id": 243492127,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 6871232985,
+"lat": "25.3159889",
+"lon": "82.9673660",
+"class": "highway",
+"type": "bus_stop",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "highway",
+"name": "laher trara chowk near kashi gramin bank",
+"display_name": "laher trara chowk near kashi gramin bank, NH731B, Banaras Ghats, Cantonment, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221002, India",
+"boundingbox": [
+"25.3159389",
+"25.3160389",
+"82.9673160",
+"82.9674160"
+]
+}
+],
+"Nadesar, Varanasi": [
+{
+"place_id": 242915777,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 26693601,
+"lat": "25.3371260",
+"lon": "82.9881140",
+"class": "landuse",
+"type": "commercial",
+"place_rank": 24,
+"importance": 0.08006819790951397,
+"addresstype": "commercial",
+"name": "Nadesar Palace Grounds",
+"display_name": "Nadesar Palace Grounds, Cantonment, Varanasi, Sadar, Varanasi, Uttar Pradesh, India",
+"boundingbox": [
+"25.3347612",
+"25.3391778",
+"82.9852120",
+"82.9908813"
+]
+}
+],
+"Pandeypur, Varanasi": [
+{
+"place_id": 243976512,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 7177708842,
+"lat": "25.3544236",
+"lon": "82.9934826",
+"class": "healthcare",
+"type": "centre",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "healthcare",
+"name": "phc,Pandeypur",
+"display_name": "phc,Pandeypur, NH28, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3543736",
+"25.3544736",
+"82.9934326",
+"82.9935326"
+]
+}
+],
+"Shivpur, Varanasi": [
+{
+"place_id": 243343508,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 7498563248,
+"lat": "25.3620384",
+"lon": "82.9461627",
+"class": "amenity",
+"type": "hospital",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "amenity",
+"name": "Nova Hospital Shivpur Varanasi",
+"display_name": "Nova Hospital Shivpur Varanasi, NH31, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221003, India",
+"boundingbox": [
+"25.3619884",
+"25.3620884",
+"82.9461127",
+"82.9462127"
+]
+}
+],
+"Sundarpur, Varanasi": [],
+"Bhelupur, Varanasi": [
+{
+"place_id": 432310152,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 14371902502,
+"lat": "25.2995067",
+"lon": "83.0000601",
+"class": "amenity",
+"type": "place_of_worship",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "amenity",
+"name": "Bhelupur Shri Parshwanath Bhagwan Digamber Jain Tirth ( पार्श्वनाथ जन्मभूमि )",
+"display_name": "Bhelupur Shri Parshwanath Bhagwan Digamber Jain Tirth ( पार्श्वनाथ जन्मभूमि ), Swami Vivekanand Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221010, India",
+"boundingbox": [
+"25.2994567",
+"25.2995567",
+"83.0000101",
+"83.0001101"
+]
+}
+],
+"Durgakund, Varanasi": [
+{
+"place_id": 243082455,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 26732113,
+"lat": "25.2891099",
+"lon": "82.9995134",
+"class": "natural",
+"type": "water",
+"place_rank": 22,
+"importance": 0.10673486457618064,
+"addresstype": "water",
+"name": "Durgakund",
+"display_name": "Durgakund, Varanasi, Sadar, Varanasi, Uttar Pradesh, India",
+"boundingbox": [
+"25.2887028",
+"25.2895170",
+"82.9990647",
+"82.9999554"
+]
+}
+],
+"Ravidas Gate, Varanasi": [
+{
+"place_id": 243545597,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 1356878935,
+"lat": "25.2817231",
+"lon": "83.0032721",
+"class": "historic",
+"type": "city_gate",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "historic",
+"name": "Shri Guru Ravidas Gate",
+"display_name": "Shri Guru Ravidas Gate, Pandit Manmohan Malviya Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 222005, India",
+"boundingbox": [
+"25.2816184",
+"25.2817586",
+"83.0031791",
+"83.0033200"
+]
+}
+],
+"Rathyatra, Varanasi": [
+{
+"place_id": 243022782,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 140260912,
+"lat": "25.3060431",
+"lon": "82.9862216",
+"class": "highway",
+"type": "primary",
+"place_rank": 26,
+"importance": 0.0534015312428473,
+"addresstype": "primary",
+"name": "Rathyatra Mahmoorganj Road",
+"display_name": "Rathyatra Mahmoorganj Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221010, India",
+"boundingbox": [
+"25.3051985",
+"25.3069735",
+"82.9808427",
+"82.9916266"
+]
+}
+],
+"Mahmoorganj, Varanasi": [
+{
+"place_id": 243133208,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 962976292,
+"lat": "25.3059635",
+"lon": "82.9837455",
+"class": "highway",
+"type": "primary",
+"place_rank": 26,
+"importance": 0.0534015312428473,
+"addresstype": "primary",
+"name": "Rathyatra Mahmoorganj Road",
+"display_name": "Rathyatra Mahmoorganj Road, Banaras Ghats, Bhullanpur, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221010, India",
+"boundingbox": [
+"25.3033970",
+"25.3068921",
+"82.9762086",
+"82.9916555"
+]
+}
+],
+"Maldahiya, Varanasi": [
+{
+"place_id": 242986119,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4181146812,
+"lat": "25.3251266",
+"lon": "82.9951071",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Maldahiya",
+"display_name": "Maldahiya, Banaras Ghats, Cantonment, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3151266",
+"25.3351266",
+"82.9851071",
+"83.0051071"
+]
+}
+],
+"Orderly Bazaar, Varanasi": [],
+"Kachahari, Varanasi": [],
+"Teliabagh, Varanasi": [],
+"Shivala, Varanasi": [
+{
+"place_id": 243004360,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 2882969072,
+"lat": "25.2964656",
+"lon": "83.0071513",
+"class": "tourism",
+"type": "attraction",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "tourism",
+"name": "Shivala Ghat",
+"display_name": "Shivala Ghat, Harish Chandra Ghat Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 222005, India",
+"boundingbox": [
+"25.2964156",
+"25.2965156",
+"83.0071013",
+"83.0072013"
+]
+}
+],
+"Sonarpura, Varanasi": [],
+"Bengali Tola, Varanasi": [],
+"Kabir Chaura, Varanasi": [],
+"Ramnagar, Varanasi": [
+{
+"place_id": 243073301,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 397427558,
+"lat": "25.2701522",
+"lon": "83.0299258",
+"class": "place",
+"type": "town",
+"place_rank": 18,
+"importance": 0.160068197909514,
+"addresstype": "village",
+"name": "Ramnagar",
+"display_name": "Ramnagar, Sadar, Varanasi, Uttar Pradesh, India",
+"boundingbox": [
+"25.2487270",
+"25.3242820",
+"83.0229849",
+"83.0727120"
+]
+}
+],
+"Sarnath, Varanasi": [
+{
+"place_id": 243995290,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 245732958,
+"lat": "25.3776274",
+"lon": "83.0275999",
+"class": "place",
+"type": "village",
+"place_rank": 19,
+"importance": 0.5873033352962937,
+"addresstype": "village",
+"name": "Sarnath",
+"display_name": "Sarnath, Sadar, Varanasi, Uttar Pradesh, 221007, India",
+"boundingbox": [
+"25.3576274",
+"25.3976274",
+"83.0075999",
+"83.0475999"
+]
+}
+],
+"Chetganj, Varanasi": [
+{
+"place_id": 243054691,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4181146809,
+"lat": "25.3204867",
+"lon": "83.0015206",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Chetganj",
+"display_name": "Chetganj, Banaras Ghats, Cantonment, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3104867",
+"25.3304867",
+"82.9915206",
+"83.0115206"
+]
+}
+],
+"Nai Sadak, Varanasi": [],
+"Luxa, Varanasi": [
+{
+"place_id": 244176973,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4181113141,
+"lat": "25.3078215",
+"lon": "83.0031600",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Rampura luxa",
+"display_name": "Rampura luxa, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.2978215",
+"25.3178215",
+"82.9931600",
+"83.0131600"
+]
+}
+],
+"Bhojubir, Varanasi": [],
+"Ardali Bazar, Varanasi": [],
+"Paharia, Varanasi": [
+{
+"place_id": 243378694,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 465131199,
+"lat": "25.3553534",
+"lon": "83.0050168",
+"class": "water",
+"type": "basin",
+"place_rank": 22,
+"importance": 0.10673486457618064,
+"addresstype": "basin",
+"name": "Paharia Talab",
+"display_name": "Paharia Talab, Pilokothi, Varanasi, Sadar, Varanasi, Uttar Pradesh, India",
+"boundingbox": [
+"25.3550975",
+"25.3556094",
+"83.0046939",
+"83.0053398"
+]
+}
+],
+"Lohta, Varanasi": [
+{
+"place_id": 241887589,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4183149097,
+"lat": "25.3025377",
+"lon": "82.9335354",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Lohta",
+"display_name": "Lohta, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221302, India",
+"boundingbox": [
+"25.2925377",
+"25.3125377",
+"82.9235354",
+"82.9435354"
+]
+}
+],
+"Manduadih, Varanasi": [
+{
+"place_id": 242985915,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4183210882,
+"lat": "25.3001107",
+"lon": "82.9648751",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Manduadih",
+"display_name": "Manduadih, Banaras Ghats, Bhullanpur, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221004, India",
+"boundingbox": [
+"25.2901107",
+"25.3101107",
+"82.9548751",
+"82.9748751"
+]
+}
+],
+"Chitaipur, Varanasi": [
+{
+"place_id": 243556331,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4184928495,
+"lat": "25.2717465",
+"lon": "82.9662859",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Chitaipur",
+"display_name": "Chitaipur, Banaras Ghats, Bhullanpur, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221106, India",
+"boundingbox": [
+"25.2617465",
+"25.2817465",
+"82.9562859",
+"82.9762859"
+]
+}
+],
+"Susuwahi, Varanasi": [
+{
+"place_id": 243059108,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 4188745384,
+"lat": "25.2561177",
+"lon": "82.9735991",
+"class": "place",
+"type": "locality",
+"place_rank": 25,
+"importance": 0.06673486457618066,
+"addresstype": "locality",
+"name": "Susuwahi",
+"display_name": "Susuwahi, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221011, India",
+"boundingbox": [
+"25.2461177",
+"25.2661177",
+"82.9635991",
+"82.9835991"
+]
+}
+],
+"Nagwa, Varanasi": [],
+"Bhadaini, Varanasi": [],
+"Gadaulia, Varanasi": [],
+"Dashashwamedh, Varanasi": [
+{
+"place_id": 243208784,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "way",
+"osm_id": 26683124,
+"lat": "25.3087142",
+"lon": "83.0094701",
+"class": "highway",
+"type": "residential",
+"place_rank": 26,
+"importance": 0.0534015312428473,
+"addresstype": "residential",
+"name": "Dashashwamedh Road",
+"display_name": "Dashashwamedh Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3063882",
+"25.3091966",
+"83.0068207",
+"83.0100773"
+]
+}
+],
+"Kamachha, Varanasi": [],
+"Jaitpura, Varanasi": [
+{
+"place_id": 243154560,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 7845337717,
+"lat": "25.3356385",
+"lon": "83.0111007",
+"class": "healthcare",
+"type": "centre",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "healthcare",
+"name": "Urban Health Centre, Jaitpura",
+"display_name": "Urban Health Centre, Jaitpura, GT Road, Banaras Ghats, Pilokothi, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3355885",
+"25.3356885",
+"83.0110507",
+"83.0111507"
+]
+}
+],
+"Adampura, Varanasi": [],
+"Pandeyhaveli, Varanasi": [],
+"Lanka Police Station, Varanasi": [],
+"Godowlia Crossing, Varanasi": [
+{
+"place_id": 244135752,
+"licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+"osm_type": "node",
+"osm_id": 5081020221,
+"lat": "25.3092414",
+"lon": "83.0068406",
+"class": "highway",
+"type": "bus_stop",
+"place_rank": 30,
+"importance": 6.819790951395464e-05,
+"addresstype": "highway",
+"name": "Godowlia Crossing",
+"display_name": "Godowlia Crossing, Luxa Road, Banaras Ghats, Varanasi, Sadar, Varanasi, Uttar Pradesh, 221001, India",
+"boundingbox": [
+"25.3091914",
+"25.3092914",
+"83.0067906",
+"83.0068906"
+]
+}
+]
+}
