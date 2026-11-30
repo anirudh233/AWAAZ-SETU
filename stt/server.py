@@ -34,6 +34,7 @@ import numpy
 from faster_whisper import WhisperModel, decode_audio
 
 import nlu
+import tts
 
 # large-v3-turbo was the best open model in our tests: 9% character errors on noisy Hindi, Hinglish,
 # Tamil and Marathi complaints, ~1.2 GB RAM. 'small' is 3x faster but misspells key words (40%).
@@ -192,11 +193,13 @@ class Handler(BaseHTTPRequestHandler):
         if urlparse(self.path).path == "/health":
             return self.send_json(200, {"status": state["status"], "model": MODEL_NAME, "error": state["error"], "loaded_in": state["loaded_in"],
                                         "lid_status": "ready" if lid_model()[0] else lid_state["status"], "lid_model": lid_model()[1] or LID_MODEL_NAME,
-                                        "nlu_status": nlu.state["status"], "nlu_model": nlu.state["model"]})
+                                        "nlu_status": nlu.state["status"], "nlu_model": nlu.state["model"], "tts": tts.status})
         return self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):  # noqa: N802 - http.server naming
         url = urlparse(self.path)
+        if url.path == "/speak":
+            return self.speak()
         if url.path == "/classify":
             return self.classify()
         if url.path not in ("/transcribe", "/detect"):
@@ -231,6 +234,26 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[{result['language']}] {result['duration']} s audio in {result['seconds']} s: {result['text'][:80]}", flush=True)
         return self.send_json(200, result)
 
+    def speak(self):
+        """POST {"text", "lang"} -> audio/wav, spoken by the Piper voice for that language."""
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(min(length, 20_000)) or b"{}")
+            text = str(body.get("text", "")).strip()[:600]
+            if not text:
+                return self.send_json(400, {"error": "No text"})
+            audio = tts.speak(text, str(body.get("lang", "hi")))
+        except RuntimeError as error:  # voice still downloading: the browser's voice takes over
+            return self.send_json(503, {"error": str(error)})
+        except Exception as error:  # noqa: BLE001
+            print(f"Speech synthesis failed: {error}", flush=True)
+            return self.send_json(422, {"error": "Could not synthesise speech"})
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(audio)))
+        self.end_headers()
+        self.wfile.write(audio)
+
     def classify(self):
         if nlu.state["status"] != "ready":
             return self.send_json(503, {"error": f"Understanding model is {nlu.state['status']}"})
@@ -258,5 +281,6 @@ if __name__ == "__main__":
     threading.Thread(target=load_model, daemon=True).start()
     threading.Thread(target=load_lid_model, daemon=True).start()
     threading.Thread(target=nlu.load, daemon=True).start()
+    threading.Thread(target=tts.download_all, daemon=True).start()
     print(f"Speech service on :{PORT} (transcribe '{MODEL_NAME}', language-ID '{LID_MODEL_NAME}', {DEVICE}/{COMPUTE_TYPE}); loading…", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
