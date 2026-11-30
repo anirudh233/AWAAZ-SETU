@@ -76,7 +76,7 @@
   function renderSlots(slots) {
     const yesNo = v => v === true ? 'Yes' : v === false ? 'No' : '—';
     const items = [
-      ['Problem', slots?.category ? CATEGORY[slots.category] : '—', !!slots?.category],
+      ['Problem', slots?.category ? [slots.category, ...(slots.extra || [])].map(c => CATEGORY[c] || c).join(' + ') : '—', !!slots?.category],
       ['Place', slots?.place ? `${slots.place}${slots.ward ? ` · ${slots.ward}` : ''}` : '—', !!slots?.place],
       ['Injury', yesNo(slots?.injury), slots?.injury !== null && slots?.injury !== undefined],
       ['Language', NAMES[slots?.language] || '—', !!slots?.language]
@@ -143,7 +143,11 @@
     const t = data.ticket;
     if (!t) { $('result').innerHTML = '<b>No ticket filed.</b> We will call you back.'; $('result').classList.add('show'); return; }
     state.selected = t.id;
-    const lines = [
+    const all = data.tickets?.length ? data.tickets : [t];
+    const lines = all.length > 1 ? [
+      `<b>${all.length} tickets registered</b>`,
+      ...all.map(x => `${esc(x.id)} · ${esc(CATEGORY[x.category] || x.category)} → ${esc(x.department)} · ${x.reporters.length} resident${x.reporters.length > 1 ? 's' : ''}`)
+    ] : [
       `<b>${data.duplicate ? 'Added to existing ticket' : 'New ticket registered'} · ${esc(t.id)}</b>`,
       data.duplicate ? `${t.reporters.length} residents have now reported this.` : `Sent to ${esc(t.department)} · due ${new Date(t.deadline).toLocaleDateString()}.`,
       data.endReason === 'human' ? 'A staff member will call back within 30 minutes.' : '',
