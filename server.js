@@ -115,7 +115,8 @@ function cleanText(text) { return String(text || '').toLowerCase().normalize('NF
 // Speech recognition spells the same Hindi word several ways (गड्ढा, गढ्ढा, गड़ा, गढ़ा, गड्डा). Fold
 // these variants together on both the text and the keywords: drop the nukta dot (ड़ → ड), treat
 // ढ as ड, and collapse doubled consonants (ड्ड → ड). All five spellings above become 'गडा'.
-function foldDevanagari(text) { return text.replace(/़/g, '').replace(/ढ/g, 'ड').replace(/([क-ह])्\1/g, '$1'); }
+// Whisper also writes the doubled consonant without the virama (गढढ़ा), so collapse plain doubles too.
+function foldDevanagari(text) { return text.replace(/़/g, '').replace(/ढ/g, 'ड').replace(/([क-ह])्\1/g, '$1').replace(/([क-ह])\1/g, '$1'); }
 function tokenize(text) { return foldDevanagari(cleanText(text)).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean); }
 
 // A term matches whole words, so 'aag' (fire) no longer matches 'aage' (ahead) and 'nal' (tap)

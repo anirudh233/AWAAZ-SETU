@@ -152,6 +152,10 @@
     }
     if (data.done) { chat.active = false; chat.done = true; releaseMic(); setStatus('done'); return; }
     if (data.action) return; // fetching the location / waiting for a map tap continues the conversation
+    // The reply has been spoken, so this turn is over: clear "busy" before opening the mic.
+    // (agentTurn runs inside callAgent, which only clears it afterwards, and listen() refuses to
+    // start while busy — so without this the mic never opened by itself.)
+    chat.busy = false;
     if (chat.active && chat.handsFree) listen(); else setStatus('paused');
   }
 
