@@ -137,21 +137,44 @@ const categoryTerms = [
   ['streetlight', ['streetlight*', 'street light*', 'lamp*', 'street bulb', 'light pole', 'khamba', 'batti', 'बत्ती', 'स्ट्रीट लाइट', 'स्ट्रीटलाइट*', 'सट्रीट लाइट*', 'स्टीट लाइट*', 'पथदिवा*', 'पथदिवे', 'தெரு விளக்கு*', 'விளக்கு*', 'রাস্তার আলো', 'বাতি*']],
   ['power', ['power cut', 'power', 'electricity', 'bijli', 'बिजली', 'current nahi', 'light nahi', 'outage', 'blackout', 'transformer*', 'वीज*', 'மின்சாரம்*', 'மின்வெட்டு*', 'বিদ্যুৎ*', 'কারেন্ট*', 'লোডশেডিং*']],
   ['drain', ['drain*', 'naali', 'nali', 'naala', 'nala', 'nullah', 'नाली', 'नाला', 'sewer*', 'sewage', 'gutter*', 'waterlog*', 'गटार*', 'கால்வாய்*', 'சாக்கடை*', 'নর্দমা*', 'ড্রেন*']],
-  ['ration', ['ration', 'pension', 'राशन', 'पेंशन', 'रेशन*', 'पेन्शन*', 'ரேஷன்*', 'ஓய்வூதியம்*', 'রেশন*', 'পেনশন*']]
+  ['ration', ['ration', 'pension', 'राशन', 'पेंशन', 'रेशन*', 'पेन्शन*', 'ரேஷன்*', 'ஓய்வூதியம்*', 'রেশন*', 'পেনশন*', 'gehun', 'gehu', 'chawal', 'anaaj', 'kotedar', 'quota', 'गेहूं', 'गेहूँ', 'चावल', 'अनाज', 'कोटेदार']]
 ];
+// What browser speech recognition actually writes for these words ("I have a portal" = pothole).
+// Matched like keywords; the read-back step lets the citizen correct a wrong guess.
+const misheardTerms = {
+  pothole: ['road is broken', 'road is damaged', 'road damaged', 'damaged road', 'road kharab', 'sadak kharab', 'kharab sadak', 'road toota', 'sadak tooti', 'सड़क खराब', 'portal', 'portals', 'pot hole', 'pot holes', 'part hole', 'photo hole', 'bothole', 'pothold*', 'potol', 'पोर्टल', 'पॉटहोल'],
+  garbage: ['garbish', 'garbej', 'kachda', 'कचड़ा'],
+  streetlight: ['street lite', 'streetlite', 'stree light', 'street lamp'],
+  power: ['powercut', 'bijlee', 'bijili', 'light chali', 'light gayi', 'light nahin'],
+  drain: ['drane', 'drainage', 'gutter', 'naale'],
+  water: ['paanee', 'panee', 'pipe leak*'],
+  ration: ['rashan', 'raashan', 'pention']
+};
+for (const entry of categoryTerms) entry[1].push(...(misheardTerms[entry[0]] || []));
 const emergencyTerms = ['fire', 'aag', 'आग', 'live wire', 'current laga', 'current lag*', 'taar gir*', 'तार गिर*', 'short circuit', 'spark*', 'gas leak*', 'accident*', 'emergency', '112'];
 const injuryTerms = ['hurt', 'injur*', 'chot', 'chot lagi', 'gir gaya', 'gir gayi', 'gir gaye', 'gir pada', 'ghayal', 'zakhmi', 'khoon', 'bleeding', 'fracture*', 'घायल', 'चोट', 'खून', 'गिर गया', 'गिर गई', 'गिर गए', 'जखमी*', 'காயம்*', 'আহত*'];
 
-function classify(text) {
+// Every category the text mentions, best first. Score by total matched term length so a specific
+// term ('naala', drain) beats a shorter one. Water is often a symptom of another issue ('gaddhe
+// mein paani', 'drain blocked, water on the road'), so it is down-weighted.
+// If nothing matches exactly, long Latin-script words get one typo of slack ('garbge', 'electricty').
+const fuzzyKeywords = categoryTerms.flatMap(([category, terms]) => terms.filter(t => /^[a-z]{6,}$/.test(t)).map(word => ({ category, word })));
+function classifyAll(text) {
   const tokens = tokenize(text);
-  // Score by total matched term length so a specific term ('naala', drain) beats a shorter one.
-  // Water is often a symptom of another issue ('gaddhe mein paani', 'drain blocked, water on
-  // the road'), so it is down-weighted and wins only when nothing more specific matches.
-  const hits = categoryTerms
+  let hits = categoryTerms
     .map(([category, terms]) => ({ category, score: terms.filter(term => hasTerm(tokens, term)).reduce((n, term) => n + term.length, 0) * (category === 'water' ? 0.6 : 1) }))
-    .sort((a, b) => b.score - a.score);
-  return hits[0].score ? hits[0].category : 'other';
+    .filter(hit => hit.score > 0);
+  if (!hits.length) {
+    const fuzzy = new Map();
+    for (const token of tokens) {
+      if (!/^[a-z]{6,}$/.test(token)) continue;
+      for (const { category, word } of fuzzyKeywords) if (editDistance(token, word) === 1) fuzzy.set(category, (fuzzy.get(category) || 0) + word.length);
+    }
+    hits = [...fuzzy].map(([category, score]) => ({ category, score }));
+  }
+  return hits.sort((a, b) => b.score - a.score);
 }
+function classify(text) { return classifyAll(text)[0]?.category || 'other'; }
 
 // Status checks for the optional services. When a service isn't running, Docker's DNS can stall
 // for seconds on its name (and hold up lookups for the others), so a failed check is remembered
@@ -199,7 +222,7 @@ async function validateComplaint(description) {
   const result = await nluClassify(description, 'category');
   if (result) {
     const valid = nluConfident(result) && result.label !== 'not_complaint';
-    return { valid, category: valid ? result.label : 'other', method: 'minilm' };
+    return { valid, category: valid ? result.label : 'other', method: 'e5-small' };
   }
   return { valid: false, category: 'other', method: 'keyword-fallback' };
 }
@@ -316,7 +339,7 @@ function logCall({ ticketId, language, script, result }) {
   saveDb(db);
 }
 
-const agent = createAgent({ classify, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory: nluCategory, modelYesNo: nluYesNo });
+const agent = createAgent({ classify, classifyAll, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory: nluCategory, modelYesNo: nluYesNo });
 
 function draftAppeal(ticket) {
   return `To: ${ticket.ward} ${ticket.department} Senior Officer\nSubject: Appeal for unresolved civic complaint ${ticket.id}\n\nResidents report ${ticket.category} near ${ticket.landmark}, ${ticket.ward}. First reported: ${new Date(ticket.createdAt).toLocaleDateString()}. Reporters: ${ticket.reporters.length}. Injury reported: ${ticket.injury ? 'Yes' : 'No'}. Current status: ${ticket.status}. Deadline: ${new Date(ticket.deadline).toLocaleDateString()}.\n\nTimeline:\n${ticket.history.map(h => `- ${new Date(h.at).toLocaleString()}: ${h.event} (${h.actor})`).join('\n')}\n\nCitizen consent for escalation: recorded in this prototype.`;
@@ -427,7 +450,9 @@ async function route(req, res) {
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return fs.createReadStream(path.join(PUBLIC, 'index.html')).pipe(res);
   }
-  const file = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
+  let requested;
+  try { requested = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: 'Bad request' }); }
+  const file = path.normalize(path.join(PUBLIC, requested));
   if (!file.startsWith(PUBLIC)) return json(res, 403, { error: 'Forbidden' });
   if (req.method === 'GET' && fs.existsSync(file) && fs.statSync(file).isFile()) {
     const types = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8' };

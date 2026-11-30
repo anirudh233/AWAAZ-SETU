@@ -30,7 +30,12 @@ const words = text => String(text || '').toLowerCase().normalize('NFKC').split(/
 // Devanagari is shared by Hindi and Marathi; these common Marathi words tell them apart.
 const MARATHI_WORDS = new Set(['आहे', 'आहेत', 'नाही', 'मध्ये', 'जवळ', 'रस्त्यावर', 'पाणी', 'झाला', 'झाली', 'झाले', 'होय', 'आणि', 'माझ्या', 'इथे', 'येथे', 'बरोबर', 'तुम्ही', 'आम्ही', 'खूप', 'पडला', 'पडली', 'दुसरे', 'ठिकाण']);
 // Hindi typed or transcribed in Latin letters (Hinglish). One of these marks the text as Hindi.
-const HINGLISH_WORDS = new Set(['hai', 'hain', 'nahi', 'nahin', 'nhi', 'ke', 'ki', 'ka', 'ko', 'mein', 'pe', 'par', 'paas', 'saamne', 'samne', 'gaddha', 'gadda', 'khadda', 'paani', 'pani', 'kachra', 'bijli', 'naali', 'nali', 'haan', 'ji', 'bhai', 'bhaiya', 'kya', 'koi', 'gaya', 'gayi', 'raha', 'rahi', 'rahe', 'se', 'aur', 'bahut', 'bada', 'badi', 'wala', 'wali', 'sadak', 'theek', 'thik', 'galat', 'mera', 'meri', 'hamare', 'humare', 'yahan', 'wahan', 'kal', 'aaj', 'chot', 'lagi', 'hua', 'hui', 'tha', 'thi', 'batti', 'jagah', 'shikayat']);
+const HINGLISH_WORDS = new Set(['hai', 'hain', 'nahi', 'nahin', 'nhi', 'ke', 'ki', 'ka', 'ko', 'mein', 'pe', 'par', 'paas', 'saamne', 'samne', 'gaddha', 'gadda', 'khadda', 'paani', 'pani', 'kachra', 'bijli', 'naali', 'nali', 'haan', 'ji', 'bhai', 'bhaiya', 'kya', 'koi', 'gaya', 'gayi', 'raha', 'rahi', 'rahe', 'se', 'aur', 'bahut', 'bada', 'badi', 'wala', 'wali', 'sadak', 'theek', 'thik', 'galat', 'mera', 'meri', 'hamare', 'humare', 'yahan', 'wahan', 'kal', 'aaj', 'chot', 'lagi', 'hua', 'hui', 'tha', 'thi', 'batti', 'jagah', 'shikayat', 'aap', 'kaun', 'ho', 'namaste', 'kaise', 'mujhe', 'hum', 'hamara', 'hamari', 'yeh', 'ye', 'woh', 'wo', 'abhi', 'kuch', 'sab', 'accha', 'acha', 'bata', 'batao', 'samjhao', 'kab', 'kahan', 'kyun', 'kitna', 'din', 'raat', 'mohalla', 'gali', 'ghar', 'log', 'dhanyavad', 'shukriya', 'kharab', 'toot', 'bilkul', 'nahin']);
+// Plain English function words: a reply switches to English only if it has some, so naming a
+// place ("BHU gate") or answering "ok" doesn't flip a Hindi conversation into English.
+const ENGLISH_WORDS = new Set(['the', 'is', 'are', 'a', 'an', 'of', 'near', 'there', 'my', 'our', 'it', 'and', 'not', 'have', 'has', 'please', 'in', 'on', 'at', 'this', 'that', 'was', 'with', 'for', 'from', 'what', 'where', 'who', 'how', 'can', 'you', 'i', 'we']);
+// Words that mark a correction: "actually it's garbage, not a pothole".
+const CORRECTION_WORDS = ['not', 'actually', 'instead', 'nahi', 'nahin', 'balki', 'galat', 'नहीं', 'बल्कि', 'असल में', 'नाही', 'இல்லை', 'না'];
 
 function detectLanguage(text, hint) {
   if (/[஀-௿]/.test(text)) return 'ta';
@@ -82,10 +87,29 @@ const OTHER_PLACE_TERMS = ['other', 'another', 'koi aur', 'dusra', 'doosra', 'du
 const PLACE_WORDS = ['jagah', 'jaga', 'place', 'location', 'address', 'जगह', 'ठिकाण', 'जागा', 'இடம்', 'জায়গা'];
 const PROBLEM_WORDS = ['shikayat', 'problem', 'samasya', 'issue', 'complaint', 'शिकायत', 'समस्या', 'तक्रार', 'பிரச்சினை', 'புகார்', 'সমস্যা', 'অভিযোগ'];
 
+// Questions and small talk. These get an answer and the conversation carries on; they never count
+// as a failed answer. Matched only when the turn carried no complaint details.
+const HELP_TERMS = ['explain', 'what can', 'which problem*', 'what problem*', 'what kind', 'help', 'how does', 'how do', 'what should', 'confused', 'options', 'detail', 'samjhao', 'samjha do', 'samjhaiye', 'kya kya', 'kaise', 'madad', 'matlab', 'kya bolun', 'समझाइए', 'समझाओ', 'समझा दो', 'मदद', 'क्या क्या', 'कैसे', 'मतलब', 'विस्तार', 'விளக்க*', 'உதவி', 'எப்படி', 'என்ன என்ன', 'বুঝিয়ে', 'সাহায্য', 'কীভাবে', 'কী কী', 'समजावून', 'मदत', 'कसे', 'काय काय'];
+const ABOUT_TERMS = ['who are you', 'kaun ho', 'kaun hai', 'aap kaun', 'your name', 'naam kya', 'कौन हो', 'कौन हैं', 'नाम क्या', 'யார் நீங்கள்', 'நீங்கள் யார்', 'তুমি কে', 'আপনি কে', 'तुम्ही कोण', 'कोण आहात'];
+const GREETING_TERMS = ['hello', 'hi', 'hey', 'namaste', 'namaskar', 'pranam', 'good morning', 'good evening', 'नमस्ते', 'नमस्कार', 'प्रणाम', 'vanakkam', 'வணக்கம்', 'নমস্কার'];
+const THANKS_TERMS = ['thank*', 'dhanyavad', 'dhanyawad', 'shukriya', 'धन्यवाद', 'शुक्रिया', 'நன்றி', 'ধন্যবাদ'];
+// "Road and water": a second problem counts only when it is listed with a conjunction. Water also
+// needs a word that is specifically about supply, because 'paani' is usually a symptom ('gaddhe
+// mein paani', water in the pothole), except in a short list such as "road and water".
+const CONJUNCTIONS = ['and', 'also', 'aur', 'bhi', 'tatha', 'और', 'भी', 'तथा', 'आणि', 'मग', 'மற்றும்', 'உம்', 'এবং', 'আর', 'ও'];
+const STRONG_WATER = ['leak*', 'pipe*', 'pipeline*', 'nal', 'tap', 'supply', 'tanker', 'नल', 'पाइप*', 'सप्लाई', 'लीक', 'குழாய்*', 'পাইপ*', 'নল*'];
+// Generic place words point at a few landmarks: "temple ghat" → Hanuman Mandir or Assi Ghat?
+const PLACE_HINTS = [
+  { terms: ['mandir', 'temple', 'मंदिर', 'மந்திர்', 'கோவில்', 'মন্দির'], places: ['Hanuman Mandir'] },
+  { terms: ['ghat', 'घाट', 'காட்', 'ঘাট'], places: ['Assi Ghat'] },
+  { terms: ['crossing', 'chauraha', 'chowk', 'चौराहा', 'चौक', 'சந்திப்பு', 'ক্রসিং', 'মোড়'], places: ['Lanka Crossing', 'Godowlia Crossing'] },
+  { terms: ['gate', 'university', 'gate ke', 'गेट', 'विश्वविद्यालय', 'கேட்', 'গেট'], places: ['BHU Gate'] }
+];
+
 function fill(template, values) { return template.replace(/\{(\w+)\}/g, (_, key) => values[key] ?? ''); }
 
 module.exports = function createAgent(deps) {
-  const { classify, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory, modelYesNo } = deps;
+  const { classify, classifyAll, resolveLandmark, matchesAny, injuryTerms, emergencyTerms, landmarks, fileReport, logCall, modelCategory, modelYesNo } = deps;
   // Word lists first (instant, precise); the model only for answers they don't cover.
   async function answerOf(text) {
     const answer = yesNo(text);
@@ -104,13 +128,16 @@ module.exports = function createAgent(deps) {
   function newSession(lang) {
     return {
       id: crypto.randomUUID(), lang, step: 'complaint', touched: Date.now(), turns: [],
-      category: null, place: null, placeSkipped: false, injury: null, emergency: false, emergencyAnnounced: false,
-      retries: {}, corrections: 0, silences: 0, method: 'keywords', done: false, ticket: null, duplicate: false, endReason: null
+      category: null, extra: [], place: null, placeSkipped: false, placeCandidates: [], injury: null, emergency: false, emergencyAnnounced: false,
+      retries: {}, corrections: 0, silences: 0, method: 'keywords', done: false, ticket: null, tickets: [], duplicate: false, endReason: null
     };
   }
 
   const line = (s, key, values = {}) => fill(LINES[key][s.lang] || LINES[key].en, values);
   const catPhrase = (s, category) => (CATEGORY_PHRASE[category] || CATEGORY_PHRASE.other)[s.lang];
+  // "a pothole and a water supply problem" when the citizen reported two things.
+  const catAll = s => [s.category, ...s.extra].map(c => catPhrase(s, c)).join(` ${line(s, 'andWord')} `);
+  const categories = s => [s.category, ...s.extra].filter(Boolean);
   const placeName = (s, place) => PLACE_NAME[place.name]?.[s.lang] || place.name;
   const userText = s => s.turns.filter(t => t.role === 'user').map(t => t.text).join(' | ');
 
@@ -126,13 +153,26 @@ module.exports = function createAgent(deps) {
     // Hinglish often sounds "English" to a small model; Hindi words in the transcript settle it.
     if (heard === 'en' && detected === 'hi') { s.lang = 'hi'; return; }
     if (SUPPORTED.includes(heard) && !scriptLocked && (heard !== 'en' || !/[ऀ-ॿ]/.test(text))) { s.lang = heard; return; }
+    if (detected === 'en' && s.lang !== 'en' && !words(text).some(w => ENGLISH_WORDS.has(w))) return;
     if (words(text).length >= 2 || scriptLocked) s.lang = detected;
   }
 
+  // Landmarks a generic place word could mean ("ghat" → Assi Ghat), when no landmark was named.
+  function placeHints(text) {
+    const names = PLACE_HINTS.filter(h => matchesAny(text, h.terms)).flatMap(h => h.places);
+    return [...new Set(names)];
+  }
+
   async function extract(s, text) {
-    let category = classify(text);
-    if (category === 'other') {
-      category = null;
+    let hits = classifyAll(text);
+    // "Garbage, not pothole": when the current problem is mentioned alongside another one in a
+    // correction, the citizen is moving away from it, so the other one wins.
+    if (hits.length > 1 && s.category && hits.some(h => h.category === s.category) && matchesAny(text, CORRECTION_WORDS)) hits = hits.filter(h => h.category !== s.category);
+    let category = hits[0]?.category || null;
+    // A second problem listed with "and"/"aur" ("road and water") is kept, not dropped.
+    const listed = matchesAny(text, CONJUNCTIONS);
+    const extra = listed ? hits.slice(1).map(h => h.category).filter(c => c !== category && (c !== 'water' || matchesAny(text, STRONG_WATER) || words(text).length <= 6)) : [];
+    if (!category) {
       // Only free-form answers go to the model; "haan" or "3" never needs it.
       if (['complaint', 'category', 'correction'].includes(s.step) && words(text).length >= 2 && modelCategory) {
         const guess = await modelCategory(text).catch(() => null);
@@ -141,18 +181,29 @@ module.exports = function createAgent(deps) {
     }
     const negated = yesNo(text) === 'no';
     const injured = matchesAny(text, OBJECT_FELL) ? matchesAny(text, CLEAR_INJURY) : matchesAny(text, injuryTerms);
+    const place = resolveLandmark(text);
     return {
-      category,
-      place: resolveLandmark(text),
+      category, extra,
+      place,
+      hints: place ? [] : placeHints(text),
       injury: injured && !negated ? true : null,
-      emergency: matchesAny(text, emergencyTerms)
+      emergency: matchesAny(text, emergencyTerms),
+      help: matchesAny(text, HELP_TERMS) || text.includes('?') && !hits.length,
+      about: matchesAny(text, ABOUT_TERMS),
+      greeting: matchesAny(text, GREETING_TERMS),
+      thanks: matchesAny(text, THANKS_TERMS)
     };
+  }
+
+  // The question for the current step, to repeat after answering a question or small talk.
+  function currentQuestion(s) {
+    return s.step === 'complaint' ? { text: line(s, 'tellProblem'), options: [] } : question(s, s.step);
   }
 
   function nextStep(s) {
     if (!s.category) return 'category';
-    if (!s.place && !s.placeSkipped) return 'place';
-    if (s.injury === null && ASK_INJURY_FOR.has(s.category) && !s.emergency) return 'injury';
+    if (!s.place && !s.placeSkipped) return s.placeCandidates.length ? 'placeConfirm' : 'place';
+    if (s.injury === null && categories(s).some(c => ASK_INJURY_FOR.has(c)) && !s.emergency) return 'injury';
     return 'readback';
   }
 
@@ -168,12 +219,16 @@ module.exports = function createAgent(deps) {
     }
     if (step === 'place') {
       const placeChips = chips(PLACE_ORDER.map(name => PLACE_NAME[name][s.lang]), PLACE_ORDER).concat(chips([OTHER_PLACE_CHIP[s.lang]]));
-      return { text: variant === 'options' ? line(s, 'askPlaceOptions') : line(s, 'askPlace', { cat: catPhrase(s, s.category) }), options: placeChips };
+      return { text: variant === 'options' ? line(s, 'askPlaceOptions') : line(s, 'askPlace', { cat: catAll(s) }), options: placeChips };
+    }
+    if (step === 'placeConfirm') {
+      const names = s.placeCandidates.map(name => PLACE_NAME[name]?.[s.lang] || name);
+      return { text: line(s, 'disambiguate', { places: names.join(` ${line(s, 'orWord')} `) }), options: chips(names, s.placeCandidates).concat(chips([OTHER_PLACE_CHIP[s.lang]])) };
     }
     if (step === 'injury') return { text: variant === 'again' ? `${line(s, 'yesNoOnly')} ${line(s, 'askInjury')}` : line(s, 'askInjury'), options: yesNoChips };
     if (step === 'correction') return { text: line(s, 'correction'), options: chips(CORRECTION_CHIP[s.lang]) };
     // readback
-    const values = { cat: catPhrase(s, s.category), injury: s.injury ? line(s, 'readbackInjury') : '' };
+    const values = { cat: catAll(s), injury: s.injury ? line(s, 'readbackInjury') : '' };
     const text = s.place ? line(s, 'readback', { ...values, place: placeName(s, s.place) }) : line(s, 'readbackNoPlace', values);
     return { text: variant === 'again' ? `${line(s, 'yesNoOnly')} ${text}` : text, options: yesNoChips };
   }
@@ -189,26 +244,30 @@ module.exports = function createAgent(deps) {
     return {
       sessionId: s.id, reply: text, language: s.lang, step: s.step, options, done: s.done,
       slots: {
-        category: s.category, place: s.place?.name || (s.placeSkipped ? 'Needs review' : null), ward: s.place?.ward || null,
+        category: s.category, extra: s.extra, place: s.place?.name || (s.placeSkipped ? 'Needs review' : null), ward: s.place?.ward || null,
         injury: s.injury, emergency: s.emergency, language: s.lang, method: s.method
       },
-      ticket: s.ticket, duplicate: s.duplicate, endReason: s.endReason
+      ticket: s.ticket, tickets: s.tickets, duplicate: s.duplicate, endReason: s.endReason
     };
   }
 
+  // Files one ticket per reported problem (usually one; "road and water" gives two).
   function finish(s, { needsReview, endReason }) {
     const transcript = userText(s);
-    const { ticket, duplicate } = fileReport({
-      category: s.category || 'other', place: s.place, injury: Boolean(s.injury), emergency: s.emergency,
+    const results = (categories(s).length ? categories(s) : ['other']).map(category => fileReport({
+      category, place: s.place, injury: Boolean(s.injury), emergency: s.emergency,
       language: s.lang, transcript, needsReview
-    });
-    Object.assign(s, { done: true, step: 'done', ticket, duplicate, endReason });
-    logCall({ ticketId: ticket.id, language: s.lang, script: transcript, result: needsReview ? 'Needs human review: staff to call back in 30 min' : (duplicate ? 'Added to existing ticket' : 'New ticket filed') });
-    return { ticket, duplicate };
+    }));
+    const { ticket, duplicate } = results[0];
+    Object.assign(s, { done: true, step: 'done', ticket, tickets: results.map(r => r.ticket), duplicate, endReason });
+    const ids = results.map(r => r.ticket.id).join(', ');
+    logCall({ ticketId: ids, language: s.lang, script: transcript, result: needsReview ? 'Needs human review: staff to call back in 30 min' : (results.length > 1 ? `${results.length} tickets filed` : duplicate ? 'Added to existing ticket' : 'New ticket filed') });
+    return { ticket, duplicate, results };
   }
 
   function submit(s) {
-    const { ticket, duplicate } = finish(s, { needsReview: false, endReason: 'filed' });
+    const { ticket, duplicate, results } = finish(s, { needsReview: false, endReason: 'filed' });
+    if (results.length > 1) return reply(s, line(s, 'confirmedMulti', { count: results.length, ids: results.map(r => r.ticket.id).join(', ') }));
     const days = Math.max(1, Math.ceil((new Date(ticket.deadline) - Date.now()) / 86400000));
     return reply(s, duplicate ? line(s, 'confirmedDuplicate', { id: ticket.id, count: ticket.reporters.length }) : line(s, 'confirmedNew', { id: ticket.id, days, dayWord: days === 1 ? 'day' : 'days' }));
   }
@@ -240,6 +299,12 @@ module.exports = function createAgent(deps) {
       s.placeSkipped = true; // the officer places the pin; don't keep the citizen stuck
       return ask(s, nextStep(s), prefix);
     }
+    if (step === 'placeConfirm') {
+      // Not one of the suggestions: list all known landmarks once, then let the officer place it.
+      s.placeCandidates = [];
+      s.retries.place = 1;
+      return ask(s, 'place', prefix, 'options');
+    }
     if (step === 'injury') {
       if (count === 1) return ask(s, 'injury', prefix, 'again');
       s.injury = false;
@@ -257,12 +322,23 @@ module.exports = function createAgent(deps) {
     if (s.emergency && !s.emergencyAnnounced) { s.emergencyAnnounced = true; prefix = line(s, 'emergency'); }
     // In an emergency, don't hold the citizen on "which category?": route it and ask only where.
     if (s.emergency && !s.category && !found.category) found.category = 'other';
+    const details = found.category || found.place || found.hints.length || found.injury || found.emergency;
+    const answered = yesNo(text) || pickNumber(text, 7);
+
+    // A question or small talk with no complaint details ("explain the options", "who are you",
+    // "namaste"): answer it, then pick up exactly where the conversation was. Not a failure.
+    if (!details && !answered && (found.help || found.about || found.greeting || found.thanks)) {
+      const answer = [found.greeting && line(s, 'greetBack'), found.thanks && line(s, 'thanksBack'), found.about && line(s, 'about'), found.help && line(s, 'help')].filter(Boolean).join(' ');
+      const q = currentQuestion(s);
+      return reply(s, [prefix, answer, q.text].filter(Boolean).join(' '), q.options);
+    }
 
     if (step === 'readback' || step === 'correction') {
       // A correction can come with the right details ("nahi, Assi Ghat ke paas hai").
       let changed = false;
-      if (found.category && found.category !== s.category) { s.category = found.category; changed = true; }
-      if (found.place && found.place !== s.place) { s.place = found.place; s.placeSkipped = false; changed = true; }
+      if (found.category && found.category !== s.category) { s.category = found.category; s.extra = found.extra; changed = true; }
+      if (found.place && found.place !== s.place) { s.place = found.place; s.placeSkipped = false; s.placeCandidates = []; changed = true; }
+      else if (!found.place && found.hints.length && (step === 'correction' || yesNo(text) === 'no')) { s.place = null; s.placeSkipped = false; s.placeCandidates = found.hints; changed = true; }
       if (found.injury && !s.injury) { s.injury = true; changed = true; }
       const answer = await answerOf(text);
       if (step === 'readback' && answer === 'yes' && !changed) return submit(s);
@@ -275,33 +351,69 @@ module.exports = function createAgent(deps) {
         return ask(s, 'correction', prefix);
       }
       if (step === 'correction') {
+        // "Yes" here means it was right after all: read it back again.
+        if (answer === 'yes') return ask(s, 'readback', prefix);
         // "The place" / "the problem" without new details: clear that slot and ask for it again.
-        if (matchesAny(text, PLACE_WORDS)) { s.place = null; s.placeSkipped = false; s.retries.place = 0; return ask(s, 'place', prefix); }
-        if (matchesAny(text, PROBLEM_WORDS)) { s.category = null; s.retries.category = 0; return ask(s, 'category', prefix); }
+        if (matchesAny(text, PLACE_WORDS)) { s.place = null; s.placeSkipped = false; s.placeCandidates = []; s.retries.place = 0; return ask(s, 'place', prefix); }
+        if (matchesAny(text, PROBLEM_WORDS)) { s.category = null; s.extra = []; s.retries.category = 0; return ask(s, 'category', prefix); }
       }
       return failed(s, step, prefix);
     }
 
-    // Fill whatever the citizen mentioned, whichever question was asked.
-    if (found.category && !s.category) s.category = found.category;
-    if (found.place && !s.place) { s.place = found.place; s.placeSkipped = false; }
-    if (found.injury) s.injury = true;
-    if (step === 'category' && !s.category) { const n = pickNumber(text, 7); if (n) s.category = CATEGORY_ORDER[n - 1]; }
+    // Take in whatever the citizen said, whichever question was asked. `progress` means the turn
+    // moved the conversation on, so asking the same step again is not a failed answer.
+    let progress = false, placeAck = false;
+    if (found.category && found.category !== s.category && !s.extra.includes(found.category)) {
+      if (!s.category) { s.category = found.category; s.extra = found.extra; progress = true; }
+      else if (['category', 'place', 'placeConfirm'].includes(step) && !found.place) {
+        // "...and the water too" adds a problem; a different problem on its own replaces it
+        // ("actually it's garbage").
+        if (found.extra.length || matchesAny(text, CONJUNCTIONS)) s.extra = [...new Set([...s.extra, found.category, ...found.extra])].filter(c => c !== s.category);
+        else { s.category = found.category; s.extra = []; }
+        progress = true;
+      }
+    } else if (found.category && !s.category) { s.category = found.category; s.extra = found.extra; progress = true; }
+    if (found.place && found.place !== s.place) {
+      s.place = found.place; s.placeSkipped = false; s.placeCandidates = []; progress = true; placeAck = step !== 'complaint';
+    } else if (!s.place && found.hints.length && !s.placeCandidates.length) {
+      s.placeCandidates = found.hints; progress = true;
+    }
+    if (found.injury && !s.injury) { s.injury = true; progress = true; }
+
+    if (step === 'category' && !s.category) {
+      const n = pickNumber(text, 7);
+      if (n) s.category = CATEGORY_ORDER[n - 1];
+      // Use the whole conversation as context ("I have a pothole" earlier, "it's bad" now).
+      else { const context = classify(userText(s)); if (context !== 'other') s.category = context; }
+      if (s.category) progress = true;
+    }
     if (step === 'place' && !s.place) {
       const n = pickNumber(text, 5);
-      if (n) s.place = placeByName(PLACE_ORDER[n - 1]);
-      else if (matchesAny(text, OTHER_PLACE_TERMS)) s.placeSkipped = true;
+      if (n) { s.place = placeByName(PLACE_ORDER[n - 1]); progress = true; placeAck = true; }
+      else if (matchesAny(text, OTHER_PLACE_TERMS)) { s.placeSkipped = true; progress = true; }
     }
-    if (step === 'injury' && s.injury === null) { const answer = await answerOf(text); if (answer) s.injury = answer === 'yes'; }
+    if (step === 'placeConfirm' && !s.place) {
+      const n = pickNumber(text, s.placeCandidates.length);
+      const answer = await answerOf(text);
+      if (n) s.place = placeByName(s.placeCandidates[n - 1]);
+      else if (answer === 'yes' && s.placeCandidates.length === 1) s.place = placeByName(s.placeCandidates[0]);
+      else if (answer === 'no' || matchesAny(text, OTHER_PLACE_TERMS)) { s.placeCandidates = []; s.retries.place = 1; return ask(s, 'place', prefix, 'options'); }
+      if (s.place) { s.placeCandidates = []; progress = true; placeAck = true; }
+    }
+    if (step === 'injury' && s.injury === null) {
+      const answer = await answerOf(text);
+      if (answer) { s.injury = answer === 'yes'; progress = true; }
+    }
 
     const next = nextStep(s);
-    const understoodNothing = !found.category && !found.place && !found.injury && !found.emergency;
-    if (step === 'complaint' && understoodNothing) {
+    if (step === 'complaint' && !details) {
       // Unclear audio (low recogniser confidence): ask to repeat rather than guess.
       const lowConfidence = typeof confidence === 'number' && confidence > 0 && confidence < 0.6;
       if (lowConfidence) return failed(s, 'complaint', prefix, true);
     }
-    if (next === step && step !== 'complaint') return failed(s, step, prefix);
+    if (next === step && step !== 'complaint' && !progress) return failed(s, step, prefix);
+    // Acknowledge a newly given place before moving on, so the citizen hears it was understood.
+    if (placeAck && s.place && next === 'injury') prefix = [prefix, line(s, 'gotPlace', { place: placeName(s, s.place) })].filter(Boolean).join(' ');
     return ask(s, next, prefix);
   }
 
